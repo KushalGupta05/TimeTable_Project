@@ -7,7 +7,7 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class Settings:
-    database_path: Path
+    database_url: str          # NEW: PostgreSQL connection string
     output_root: Path
     jwt_secret: str
     jwt_algorithm: str = "HS256"
@@ -26,8 +26,16 @@ class Settings:
     def from_env(cls) -> "Settings":
         cwd = Path.cwd()
         secret = os.getenv("NEP_JWT_SECRET", "dev-nep-timetable-secret-change-me")
+
+        # DATABASE_URL takes priority (Supabase/PostgreSQL)
+        # Falls back to SQLite-style URL for local dev only
+        database_url = os.getenv(
+            "DATABASE_URL",
+            f"sqlite:///{cwd / 'nep_timetable_alpha.db'}"  # local fallback (unused on Render)
+        )
+
         return cls(
-            database_path=Path(os.getenv("NEP_API_DB", cwd / "nep_timetable_alpha.db")),
+            database_url=database_url,
             output_root=Path(os.getenv("NEP_OUTPUT_ROOT", cwd / "outputs" / "jobs")),
             jwt_secret=secret,
             access_token_minutes=int(os.getenv("NEP_ACCESS_TOKEN_MINUTES", "15")),

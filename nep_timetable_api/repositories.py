@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -92,7 +91,7 @@ def _db_value(spec: dict[str, Any], column: str, value: Any) -> Any:
 
 
 def _insert_entity_row(
-    conn: sqlite3.Connection,
+    conn,
     tenant_id: str,
     session_id: str,
     kind: str,
@@ -107,23 +106,29 @@ def _insert_entity_row(
         "id",
         "tenant_id",
         "session_id",
-        *[_db_column(spec, column) for column in spec["columns"]],
+        *[_db_column(spec, col) for col in spec["columns"]],
         "created_at",
         "updated_at",
     ]
     values = [item_id, tenant_id, session_id]
-    values.extend(_db_value(spec, column, payload.get(column)) for column in spec["columns"])
+    values.extend(_db_value(spec, col, payload.get(col)) for col in spec["columns"])
     values.extend([now, now])
-    placeholders = ", ".join("?" for _ in db_columns)
-    conn.execute(
-        f"INSERT INTO {spec['table']} ({', '.join(db_columns)}) VALUES ({placeholders})",
-        values,
-    )
+    placeholders = ", ".join("%s" for _ in db_columns)
+    with conn.cursor() as cur:
+        try:
+            cur.execute(
+                f"INSERT INTO {spec['table']} ({', '.join(db_columns)}) VALUES ({placeholders})",
+                values,
+            )
+        except Exception as exc:
+            if "unique" in str(exc).lower() or "duplicate" in str(exc).lower():
+                raise ValueError(str(exc)) from exc
+            raise
     return item_id
 
 
 def _update_entity_row(
-    conn: sqlite3.Connection,
+    conn,
     tenant_id: str,
     session_id: str,
     kind: str,
@@ -131,24 +136,25 @@ def _update_entity_row(
     payload: dict[str, Any],
 ) -> int:
     spec = _spec(kind)
-    columns = [column for column in spec["columns"] if column in payload]
+    columns = [col for col in spec["columns"] if col in payload]
     if not columns:
         return 0
-    assignments = ", ".join(f"{_db_column(spec, column)} = ?" for column in columns)
-    values = [_db_value(spec, column, payload[column]) for column in columns]
+    assignments = ", ".join(f"{_db_column(spec, col)} = %s" for col in columns)
+    values = [_db_value(spec, col, payload[col]) for col in columns]
     values.extend([utc_now(), tenant_id, session_id, entity_id])
-    cursor = conn.execute(
-        f"""
-        UPDATE {spec['table']}
-        SET {assignments}, updated_at = ?
-        WHERE tenant_id = ? AND session_id = ? AND id = ?
-        """,
-        values,
-    )
-    return cursor.rowcount
+    with conn.cursor() as cur:
+        cur.execute(
+            f"""
+            UPDATE {spec['table']}
+            SET {assignments}, updated_at = %s
+            WHERE tenant_id = %s AND session_id = %s AND id = %s
+            """,
+            values,
+        )
+        return cur.rowcount
 
 
-def _row_to_entity(kind: str, row: sqlite3.Row | None) -> dict[str, Any] | None:
+def _row_to_entity(kind: str, row: dict | None) -> dict[str, Any] | None:
     if row is None:
         return None
     spec = _spec(kind)
@@ -157,14 +163,14 @@ def _row_to_entity(kind: str, row: sqlite3.Row | None) -> dict[str, Any] | None:
         "tenant_id": row["tenant_id"],
         "session_id": row["session_id"],
     }
-    for column in spec["columns"]:
-        db_column = _db_column(spec, column)
-        value = row[db_column]
-        item[column] = _loads(value, []) if column in spec["json_fields"] else value
+    for col in spec["columns"]:
+        db_col = _db_column(spec, col)
+        value = row[db_col]
+        item[col] = _loads(value, []) if col in spec["json_fields"] else value
     return item
 
 
-def _row_to_session(row: sqlite3.Row | None) -> dict[str, Any] | None:
+def _row_to_session(row: dict | None) -> dict[str, Any] | None:
     if row is None:
         return None
     return {
@@ -181,17 +187,18 @@ def _row_to_session(row: sqlite3.Row | None) -> dict[str, Any] | None:
 def create_tenant(settings: Settings, tenant_id: str, college_name: str, domain: str) -> None:
     now = utc_now()
     with connect(settings) as conn:
-        conn.execute(
-            """
-            INSERT INTO tenants (id, college_name, domain, plan, is_active, created_at)
-            VALUES (?, ?, ?, 'starter', 1, ?)
-            ON CONFLICT(id) DO UPDATE SET
-                college_name = excluded.college_name,
-                domain = excluded.domain,
-                is_active = 1
-            """,
-            (tenant_id, college_name, domain, now),
-        )
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO tenants (id, college_name, domain, plan, is_active, created_at)
+                VALUES (%s, %s, %s, 'starter', 1, %s)
+                ON CONFLICT(id) DO UPDATE SET
+                    college_name = EXCLUDED.college_name,
+                    domain = EXCLUDED.domain,
+                    is_active = 1
+                """,
+                (tenant_id, college_name, domain, now),
+            )
 
 
 def upsert_user(
@@ -206,47 +213,53 @@ def upsert_user(
 ) -> None:
     now = utc_now()
     with connect(settings) as conn:
-        conn.execute(
-            """
-            INSERT INTO users (id, tenant_id, email, password_hash, role, full_name, is_active, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, 1, ?)
-            ON CONFLICT(tenant_id, email) DO UPDATE SET
-                password_hash = excluded.password_hash,
-                role = excluded.role,
-                full_name = excluded.full_name,
-                is_active = 1
-            """,
-            (user_id, tenant_id, email.lower(), password_hash, role, full_name, now),
-        )
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO users (id, tenant_id, email, password_hash, role, full_name, is_active, created_at)
+                VALUES (%s, %s, %s, %s, %s, %s, 1, %s)
+                ON CONFLICT(tenant_id, email) DO UPDATE SET
+                    password_hash = EXCLUDED.password_hash,
+                    role = EXCLUDED.role,
+                    full_name = EXCLUDED.full_name,
+                    is_active = 1
+                """,
+                (user_id, tenant_id, email.lower(), password_hash, role, full_name, now),
+            )
 
 
 def get_user_by_email(settings: Settings, email: str) -> dict[str, Any] | None:
     with connect(settings) as conn:
-        row = conn.execute(
-            """
-            SELECT id, tenant_id, email, password_hash, role, full_name, is_active
-            FROM users
-            WHERE email = ? AND is_active = 1
-            """,
-            (email.lower(),),
-        ).fetchone()
-        return row_to_dict(row)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, tenant_id, email, password_hash, role, full_name, is_active
+                FROM users
+                WHERE email = %s AND is_active = 1
+                """,
+                (email.lower(),),
+            )
+            row = cur.fetchone()
+    return dict(row) if row else None
 
 
 def get_user(settings: Settings, tenant_id: str, user_id: str) -> dict[str, Any] | None:
     with connect(settings) as conn:
-        row = conn.execute(
-            """
-            SELECT id, tenant_id, email, role, full_name, is_active
-            FROM users
-            WHERE id = ? AND tenant_id = ? AND is_active = 1
-            """,
-            (user_id, tenant_id),
-        ).fetchone()
-    user = row_to_dict(row)
-    if user:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, tenant_id, email, role, full_name, is_active
+                FROM users
+                WHERE id = %s AND tenant_id = %s AND is_active = 1
+                """,
+                (user_id, tenant_id),
+            )
+            row = cur.fetchone()
+    if row:
+        user = dict(row)
         user["is_active"] = bool(user["is_active"])
-    return user
+        return user
+    return None
 
 
 def insert_refresh_token(
@@ -258,53 +271,59 @@ def insert_refresh_token(
     expires_at: str,
 ) -> None:
     with connect(settings) as conn:
-        conn.execute(
-            """
-            INSERT INTO refresh_tokens (id, tenant_id, user_id, token_hash, expires_at, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (_new_id(), tenant_id, user_id, token_hash, expires_at, utc_now()),
-        )
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO refresh_tokens (id, tenant_id, user_id, token_hash, expires_at, created_at)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                """,
+                (_new_id(), tenant_id, user_id, token_hash, expires_at, utc_now()),
+            )
 
 
 def get_refresh_token(settings: Settings, token_hash: str) -> dict[str, Any] | None:
     with connect(settings) as conn:
-        row = conn.execute(
-            """
-            SELECT id, tenant_id, user_id, token_hash, expires_at, revoked_at, created_at
-            FROM refresh_tokens
-            WHERE token_hash = ?
-            """,
-            (token_hash,),
-        ).fetchone()
-        return row_to_dict(row)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, tenant_id, user_id, token_hash, expires_at, revoked_at, created_at
+                FROM refresh_tokens
+                WHERE token_hash = %s
+                """,
+                (token_hash,),
+            )
+            row = cur.fetchone()
+    return dict(row) if row else None
 
 
 def revoke_refresh_token(settings: Settings, token_hash: str) -> bool:
     with connect(settings) as conn:
-        cursor = conn.execute(
-            """
-            UPDATE refresh_tokens
-            SET revoked_at = ?
-            WHERE token_hash = ? AND revoked_at IS NULL
-            """,
-            (utc_now(), token_hash),
-        )
-        return cursor.rowcount > 0
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE refresh_tokens
+                SET revoked_at = %s
+                WHERE token_hash = %s AND revoked_at IS NULL
+                """,
+                (utc_now(), token_hash),
+            )
+            return cur.rowcount > 0
 
 
 def list_academic_sessions(settings: Settings, tenant_id: str) -> list[dict[str, Any]]:
     with connect(settings) as conn:
-        rows = conn.execute(
-            """
-            SELECT *
-            FROM academic_sessions
-            WHERE tenant_id = ?
-            ORDER BY is_active DESC, datetime(created_at) DESC, created_at DESC
-            """,
-            (tenant_id,),
-        ).fetchall()
-    return [_row_to_session(row) for row in rows if row is not None]
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT *
+                FROM academic_sessions
+                WHERE tenant_id = %s
+                ORDER BY is_active DESC, created_at DESC
+                """,
+                (tenant_id,),
+            )
+            rows = cur.fetchall()
+    return [_row_to_session(dict(row)) for row in rows if row is not None]
 
 
 def get_academic_session(
@@ -313,26 +332,30 @@ def get_academic_session(
     session_id: str,
 ) -> dict[str, Any] | None:
     with connect(settings) as conn:
-        row = conn.execute(
-            "SELECT * FROM academic_sessions WHERE tenant_id = ? AND id = ?",
-            (tenant_id, session_id),
-        ).fetchone()
-    return _row_to_session(row)
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT * FROM academic_sessions WHERE tenant_id = %s AND id = %s",
+                (tenant_id, session_id),
+            )
+            row = cur.fetchone()
+    return _row_to_session(dict(row)) if row else None
 
 
 def get_active_session(settings: Settings, tenant_id: str) -> dict[str, Any] | None:
     with connect(settings) as conn:
-        row = conn.execute(
-            """
-            SELECT *
-            FROM academic_sessions
-            WHERE tenant_id = ? AND is_active = 1
-            ORDER BY datetime(updated_at) DESC, updated_at DESC
-            LIMIT 1
-            """,
-            (tenant_id,),
-        ).fetchone()
-    return _row_to_session(row)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT *
+                FROM academic_sessions
+                WHERE tenant_id = %s AND is_active = 1
+                ORDER BY updated_at DESC
+                LIMIT 1
+                """,
+                (tenant_id,),
+            )
+            row = cur.fetchone()
+    return _row_to_session(dict(row)) if row else None
 
 
 def create_academic_session(
@@ -344,29 +367,30 @@ def create_academic_session(
     now = utc_now()
     is_active = bool(payload.get("is_active", True))
     with connect(settings) as conn:
-        if is_active:
-            conn.execute(
-                "UPDATE academic_sessions SET is_active = 0, updated_at = ? WHERE tenant_id = ?",
-                (now, tenant_id),
+        with conn.cursor() as cur:
+            if is_active:
+                cur.execute(
+                    "UPDATE academic_sessions SET is_active = 0, updated_at = %s WHERE tenant_id = %s",
+                    (now, tenant_id),
+                )
+            cur.execute(
+                """
+                INSERT INTO academic_sessions (
+                    id, tenant_id, name, term, academic_year, is_active, created_at, updated_at
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    session_id,
+                    tenant_id,
+                    payload["name"],
+                    payload.get("term", "Custom"),
+                    payload["academic_year"],
+                    1 if is_active else 0,
+                    now,
+                    now,
+                ),
             )
-        conn.execute(
-            """
-            INSERT INTO academic_sessions (
-                id, tenant_id, name, term, academic_year, is_active, created_at, updated_at
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                session_id,
-                tenant_id,
-                payload["name"],
-                payload.get("term", "Custom"),
-                payload["academic_year"],
-                1 if is_active else 0,
-                now,
-                now,
-            ),
-        )
     created = get_academic_session(settings, tenant_id, session_id)
     if created is None:
         raise ValueError("created session could not be loaded")
@@ -385,49 +409,42 @@ def update_academic_session(
     merged = {**current, **payload}
     now = utc_now()
     with connect(settings) as conn:
-        if merged.get("is_active"):
-            conn.execute(
+        with conn.cursor() as cur:
+            if merged.get("is_active"):
+                cur.execute(
+                    """
+                    UPDATE academic_sessions
+                    SET is_active = 0, updated_at = %s
+                    WHERE tenant_id = %s AND id != %s
+                    """,
+                    (now, tenant_id, session_id),
+                )
+            cur.execute(
                 """
                 UPDATE academic_sessions
-                SET is_active = 0, updated_at = ?
-                WHERE tenant_id = ? AND id != ?
+                SET name = %s, term = %s, academic_year = %s, is_active = %s, updated_at = %s
+                WHERE tenant_id = %s AND id = %s
                 """,
-                (now, tenant_id, session_id),
+                (
+                    merged["name"],
+                    merged["term"],
+                    merged["academic_year"],
+                    1 if merged.get("is_active") else 0,
+                    now,
+                    tenant_id,
+                    session_id,
+                ),
             )
-        conn.execute(
-            """
-            UPDATE academic_sessions
-            SET name = ?, term = ?, academic_year = ?, is_active = ?, updated_at = ?
-            WHERE tenant_id = ? AND id = ?
-            """,
-            (
-                merged["name"],
-                merged["term"],
-                merged["academic_year"],
-                1 if merged.get("is_active") else 0,
-                now,
-                tenant_id,
-                session_id,
-            ),
-        )
-        active = conn.execute(
-            """
-            SELECT id
-            FROM academic_sessions
-            WHERE tenant_id = ? AND is_active = 1
-            LIMIT 1
-            """,
-            (tenant_id,),
-        ).fetchone()
-        if active is None:
-            conn.execute(
-                """
-                UPDATE academic_sessions
-                SET is_active = 1, updated_at = ?
-                WHERE tenant_id = ? AND id = ?
-                """,
-                (now, tenant_id, session_id),
+            cur.execute(
+                "SELECT id FROM academic_sessions WHERE tenant_id = %s AND is_active = 1 LIMIT 1",
+                (tenant_id,),
             )
+            active = cur.fetchone()
+            if active is None:
+                cur.execute(
+                    "UPDATE academic_sessions SET is_active = 1, updated_at = %s WHERE tenant_id = %s AND id = %s",
+                    (now, tenant_id, session_id),
+                )
     updated = get_academic_session(settings, tenant_id, session_id)
     if updated is None:
         raise LookupError(session_id)
@@ -436,22 +453,19 @@ def update_academic_session(
 
 def backfill_sessionless_records(settings: Settings, tenant_id: str, session_id: str) -> None:
     with connect(settings) as conn:
-        for table_name in [
-            "subjects",
-            "faculty",
-            "rooms",
-            "student_groups",
-            "backlog_students",
-            "timetable_jobs",
-        ]:
-            conn.execute(
-                f"""
-                UPDATE {table_name}
-                SET session_id = ?
-                WHERE tenant_id = ? AND (session_id IS NULL OR session_id = '')
-                """,
-                (session_id, tenant_id),
-            )
+        with conn.cursor() as cur:
+            for table_name in [
+                "subjects", "faculty", "rooms",
+                "student_groups", "backlog_students", "timetable_jobs",
+            ]:
+                cur.execute(
+                    f"""
+                    UPDATE {table_name}
+                    SET session_id = %s
+                    WHERE tenant_id = %s AND (session_id IS NULL OR session_id = '')
+                    """,
+                    (session_id, tenant_id),
+                )
 
 
 def list_entities(
@@ -462,16 +476,18 @@ def list_entities(
 ) -> list[dict[str, Any]]:
     spec = _spec(kind)
     with connect(settings) as conn:
-        rows = conn.execute(
-            f"""
-            SELECT *
-            FROM {spec['table']}
-            WHERE tenant_id = ? AND session_id = ?
-            ORDER BY {spec['order']}
-            """,
-            (tenant_id, session_id),
-        ).fetchall()
-    return [_row_to_entity(kind, row) for row in rows if row is not None]
+        with conn.cursor() as cur:
+            cur.execute(
+                f"""
+                SELECT *
+                FROM {spec['table']}
+                WHERE tenant_id = %s AND session_id = %s
+                ORDER BY {spec['order']}
+                """,
+                (tenant_id, session_id),
+            )
+            rows = cur.fetchall()
+    return [_row_to_entity(kind, dict(row)) for row in rows if row is not None]
 
 
 def get_entity(
@@ -483,15 +499,17 @@ def get_entity(
 ) -> dict[str, Any] | None:
     spec = _spec(kind)
     with connect(settings) as conn:
-        row = conn.execute(
-            f"""
-            SELECT *
-            FROM {spec['table']}
-            WHERE tenant_id = ? AND session_id = ? AND id = ?
-            """,
-            (tenant_id, session_id, entity_id),
-        ).fetchone()
-    return _row_to_entity(kind, row)
+        with conn.cursor() as cur:
+            cur.execute(
+                f"""
+                SELECT *
+                FROM {spec['table']}
+                WHERE tenant_id = %s AND session_id = %s AND id = %s
+                """,
+                (tenant_id, session_id, entity_id),
+            )
+            row = cur.fetchone()
+    return _row_to_entity(kind, dict(row)) if row else None
 
 
 def get_entity_by_field(
@@ -505,15 +523,17 @@ def get_entity_by_field(
     spec = _spec(kind)
     db_field = _db_column(spec, field)
     with connect(settings) as conn:
-        row = conn.execute(
-            f"""
-            SELECT *
-            FROM {spec['table']}
-            WHERE tenant_id = ? AND session_id = ? AND {db_field} = ?
-            """,
-            (tenant_id, session_id, value),
-        ).fetchone()
-    return _row_to_entity(kind, row)
+        with conn.cursor() as cur:
+            cur.execute(
+                f"""
+                SELECT *
+                FROM {spec['table']}
+                WHERE tenant_id = %s AND session_id = %s AND {db_field} = %s
+                """,
+                (tenant_id, session_id, value),
+            )
+            row = cur.fetchone()
+    return _row_to_entity(kind, dict(row)) if row else None
 
 
 def create_entity(
@@ -526,17 +546,7 @@ def create_entity(
     entity_id: str | None = None,
 ) -> dict[str, Any]:
     with connect(settings) as conn:
-        try:
-            item_id = _insert_entity_row(
-                conn,
-                tenant_id,
-                session_id,
-                kind,
-                payload,
-                entity_id=entity_id,
-            )
-        except sqlite3.IntegrityError as exc:
-            raise ValueError(str(exc)) from exc
+        item_id = _insert_entity_row(conn, tenant_id, session_id, kind, payload, entity_id=entity_id)
     created = get_entity(settings, tenant_id, kind, session_id, item_id)
     if created is None:
         raise ValueError("created record could not be loaded")
@@ -552,7 +562,7 @@ def update_entity(
     payload: dict[str, Any],
 ) -> dict[str, Any]:
     spec = _spec(kind)
-    columns = [column for column in spec["columns"] if column in payload]
+    columns = [col for col in spec["columns"] if col in payload]
     if not columns:
         current = get_entity(settings, tenant_id, kind, session_id, entity_id)
         if current is None:
@@ -561,8 +571,10 @@ def update_entity(
     with connect(settings) as conn:
         try:
             rowcount = _update_entity_row(conn, tenant_id, session_id, kind, entity_id, payload)
-        except sqlite3.IntegrityError as exc:
-            raise ValueError(str(exc)) from exc
+        except Exception as exc:
+            if "unique" in str(exc).lower() or "duplicate" in str(exc).lower():
+                raise ValueError(str(exc)) from exc
+            raise
         if rowcount == 0:
             raise LookupError(entity_id)
     updated = get_entity(settings, tenant_id, kind, session_id, entity_id)
@@ -580,15 +592,16 @@ def delete_entity(
 ) -> None:
     spec = _spec(kind)
     with connect(settings) as conn:
-        cursor = conn.execute(
-            f"""
-            DELETE FROM {spec['table']}
-            WHERE tenant_id = ? AND session_id = ? AND id = ?
-            """,
-            (tenant_id, session_id, entity_id),
-        )
-        if cursor.rowcount == 0:
-            raise LookupError(entity_id)
+        with conn.cursor() as cur:
+            cur.execute(
+                f"""
+                DELETE FROM {spec['table']}
+                WHERE tenant_id = %s AND session_id = %s AND id = %s
+                """,
+                (tenant_id, session_id, entity_id),
+            )
+            if cur.rowcount == 0:
+                raise LookupError(entity_id)
 
 
 def delete_entities_for_session(
@@ -599,10 +612,11 @@ def delete_entities_for_session(
 ) -> None:
     spec = _spec(kind)
     with connect(settings) as conn:
-        conn.execute(
-            f"DELETE FROM {spec['table']} WHERE tenant_id = ? AND session_id = ?",
-            (tenant_id, session_id),
-        )
+        with conn.cursor() as cur:
+            cur.execute(
+                f"DELETE FROM {spec['table']} WHERE tenant_id = %s AND session_id = %s",
+                (tenant_id, session_id),
+            )
 
 
 def upsert_seed_entity(
@@ -643,55 +657,60 @@ def bulk_upsert_entities(
     existing_by_unique: dict[Any, str] = {}
 
     with connect(settings) as conn:
-        if mode == "replace":
-            conn.execute(
-                f"DELETE FROM {table} WHERE tenant_id = ? AND session_id = ?",
-                (tenant_id, session_id),
-            )
-        else:
-            unique_values = list(dict.fromkeys(row.get(unique) for row in rows if row.get(unique)))
-            for start in range(0, len(unique_values), 500):
-                chunk = unique_values[start : start + 500]
-                placeholders = ", ".join("?" for _ in chunk)
-                fetched = conn.execute(
-                    f"""
-                    SELECT id, {db_unique} AS unique_value
-                    FROM {table}
-                    WHERE tenant_id = ? AND session_id = ? AND {db_unique} IN ({placeholders})
-                    """,
-                    [tenant_id, session_id, *chunk],
-                ).fetchall()
-                for item in fetched:
-                    existing_by_unique[item["unique_value"]] = item["id"]
+        with conn.cursor() as cur:
+            if mode == "replace":
+                cur.execute(
+                    f"DELETE FROM {table} WHERE tenant_id = %s AND session_id = %s",
+                    (tenant_id, session_id),
+                )
+            else:
+                unique_values = list(dict.fromkeys(row.get(unique) for row in rows if row.get(unique)))
+                for start in range(0, len(unique_values), 500):
+                    chunk = unique_values[start: start + 500]
+                    placeholders = ", ".join("%s" for _ in chunk)
+                    cur.execute(
+                        f"""
+                        SELECT id, {db_unique} AS unique_value
+                        FROM {table}
+                        WHERE tenant_id = %s AND session_id = %s AND {db_unique} IN ({placeholders})
+                        """,
+                        [tenant_id, session_id, *chunk],
+                    )
+                    for item in cur.fetchall():
+                        existing_by_unique[item["unique_value"]] = item["id"]
 
-        count = 0
-        for row in rows:
-            unique_value = row.get(unique)
-            existing_id = existing_by_unique.get(unique_value) if unique_value else None
-            try:
-                if existing_id:
-                    _update_entity_row(conn, tenant_id, session_id, kind, existing_id, row)
-                else:
-                    created_id = _insert_entity_row(conn, tenant_id, session_id, kind, row)
-                    if unique_value:
-                        existing_by_unique[unique_value] = created_id
-            except sqlite3.IntegrityError as exc:
-                raise ValueError(str(exc)) from exc
-            count += 1
+            count = 0
+            for row in rows:
+                unique_value = row.get(unique)
+                existing_id = existing_by_unique.get(unique_value) if unique_value else None
+                try:
+                    if existing_id:
+                        _update_entity_row(conn, tenant_id, session_id, kind, existing_id, row)
+                    else:
+                        created_id = _insert_entity_row(conn, tenant_id, session_id, kind, row)
+                        if unique_value:
+                            existing_by_unique[unique_value] = created_id
+                except Exception as exc:
+                    if "unique" in str(exc).lower() or "duplicate" in str(exc).lower():
+                        raise ValueError(str(exc)) from exc
+                    raise
+                count += 1
     return count
 
 
 def list_programs(settings: Settings, tenant_id: str) -> list[dict[str, Any]]:
     with connect(settings) as conn:
-        rows = conn.execute(
-            """
-            SELECT id, tenant_id, name, program_type, duration
-            FROM programs
-            WHERE tenant_id = ?
-            ORDER BY name
-            """,
-            (tenant_id,),
-        ).fetchall()
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, tenant_id, name, program_type, duration
+                FROM programs
+                WHERE tenant_id = %s
+                ORDER BY name
+                """,
+                (tenant_id,),
+            )
+            rows = cur.fetchall()
     return [
         {
             "id": row["id"],
@@ -707,25 +726,26 @@ def list_programs(settings: Settings, tenant_id: str) -> list[dict[str, Any]]:
 def upsert_program(settings: Settings, tenant_id: str, payload: dict[str, Any]) -> None:
     now = utc_now()
     with connect(settings) as conn:
-        conn.execute(
-            """
-            INSERT INTO programs (id, tenant_id, name, program_type, duration, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(tenant_id, name) DO UPDATE SET
-                program_type = excluded.program_type,
-                duration = excluded.duration,
-                updated_at = excluded.updated_at
-            """,
-            (
-                _new_id(),
-                tenant_id,
-                payload["name"],
-                payload.get("type", "Undergraduate"),
-                int(payload.get("duration", 4)),
-                now,
-                now,
-            ),
-        )
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO programs (id, tenant_id, name, program_type, duration, created_at, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT(tenant_id, name) DO UPDATE SET
+                    program_type = EXCLUDED.program_type,
+                    duration = EXCLUDED.duration,
+                    updated_at = EXCLUDED.updated_at
+                """,
+                (
+                    _new_id(),
+                    tenant_id,
+                    payload["name"],
+                    payload.get("type", "Undergraduate"),
+                    int(payload.get("duration", 4)),
+                    now,
+                    now,
+                ),
+            )
 
 
 def subject_names(settings: Settings, tenant_id: str, session_id: str) -> set[str]:
@@ -733,9 +753,7 @@ def subject_names(settings: Settings, tenant_id: str, session_id: str) -> set[st
 
 
 def group_names(settings: Settings, tenant_id: str, session_id: str) -> set[str]:
-    return {
-        item["name"] for item in list_entities(settings, tenant_id, "student_groups", session_id)
-    }
+    return {item["name"] for item in list_entities(settings, tenant_id, "student_groups", session_id)}
 
 
 def build_engine_snapshot(settings: Settings, tenant_id: str, session_id: str) -> dict[str, Any]:
@@ -811,15 +829,16 @@ def create_job(
     job_id = _new_id()
     now = utc_now()
     with connect(settings) as conn:
-        conn.execute(
-            """
-            INSERT INTO timetable_jobs (
-                id, tenant_id, session_id, status, config_snapshot_json, created_at
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO timetable_jobs (
+                    id, tenant_id, session_id, status, config_snapshot_json, created_at
+                )
+                VALUES (%s, %s, %s, 'PENDING', %s, %s)
+                """,
+                (job_id, tenant_id, session_id, _dumps(config_snapshot), now),
             )
-            VALUES (?, ?, ?, 'PENDING', ?, ?)
-            """,
-            (job_id, tenant_id, session_id, _dumps(config_snapshot), now),
-        )
     job = get_job(settings, tenant_id, job_id, session_id=session_id)
     if job is None:
         raise ValueError("created job could not be loaded")
@@ -833,14 +852,16 @@ def get_job(
     *,
     session_id: str | None = None,
 ) -> dict[str, Any] | None:
-    query = "SELECT * FROM timetable_jobs WHERE tenant_id = ? AND id = ?"
+    query = "SELECT * FROM timetable_jobs WHERE tenant_id = %s AND id = %s"
     params: list[Any] = [tenant_id, job_id]
     if session_id is not None:
-        query += " AND session_id = ?"
+        query += " AND session_id = %s"
         params.append(session_id)
     with connect(settings) as conn:
-        row = conn.execute(query, params).fetchone()
-    return _row_to_job(row)
+        with conn.cursor() as cur:
+            cur.execute(query, params)
+            row = cur.fetchone()
+    return _row_to_job(dict(row)) if row else None
 
 
 def list_jobs(
@@ -851,43 +872,50 @@ def list_jobs(
 ) -> list[dict[str, Any]]:
     limit = max(1, min(limit, 100))
     with connect(settings) as conn:
-        rows = conn.execute(
-            """
-            SELECT *
-            FROM timetable_jobs
-            WHERE tenant_id = ? AND session_id = ?
-            ORDER BY datetime(created_at) DESC, created_at DESC
-            LIMIT ?
-            """,
-            (tenant_id, session_id, limit),
-        ).fetchall()
-    return [_row_to_job(row) for row in rows]
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT *
+                FROM timetable_jobs
+                WHERE tenant_id = %s AND session_id = %s
+                ORDER BY created_at DESC
+                LIMIT %s
+                """,
+                (tenant_id, session_id, limit),
+            )
+            rows = cur.fetchall()
+    return [_row_to_job(dict(row)) for row in rows]
 
 
 def get_job_any_tenant(settings: Settings, job_id: str) -> dict[str, Any] | None:
     with connect(settings) as conn:
-        row = conn.execute("SELECT * FROM timetable_jobs WHERE id = ?", (job_id,)).fetchone()
-    return _row_to_job(row)
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM timetable_jobs WHERE id = %s", (job_id,))
+            row = cur.fetchone()
+    return _row_to_job(dict(row)) if row else None
 
 
 def list_pending_jobs(settings: Settings) -> list[dict[str, Any]]:
     with connect(settings) as conn:
-        rows = conn.execute(
-            "SELECT * FROM timetable_jobs WHERE status = 'PENDING' ORDER BY created_at"
-        ).fetchall()
-    return [_row_to_job(row) for row in rows]
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT * FROM timetable_jobs WHERE status = 'PENDING' ORDER BY created_at"
+            )
+            rows = cur.fetchall()
+    return [_row_to_job(dict(row)) for row in rows]
 
 
 def start_job(settings: Settings, job_id: str) -> None:
     with connect(settings) as conn:
-        conn.execute(
-            """
-            UPDATE timetable_jobs
-            SET status = 'RUNNING', started_at = ?, logs = NULL, error_message = NULL
-            WHERE id = ?
-            """,
-            (utc_now(), job_id),
-        )
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE timetable_jobs
+                SET status = 'RUNNING', started_at = %s, logs = NULL, error_message = NULL
+                WHERE id = %s
+                """,
+                (utc_now(), job_id),
+            )
 
 
 def complete_job(
@@ -905,38 +933,39 @@ def complete_job(
     error_message: str | None = None,
 ) -> None:
     with connect(settings) as conn:
-        conn.execute(
-            """
-            UPDATE timetable_jobs
-            SET status = ?,
-                solution_json = ?,
-                solver_stats_json = ?,
-                analytics_json = ?,
-                logs = ?,
-                error_message = ?,
-                warnings_json = ?,
-                output_xlsx_path = ?,
-                output_json_path = ?,
-                completed_at = ?
-            WHERE id = ?
-            """,
-            (
-                status,
-                _dumps(solution) if solution is not None else None,
-                _dumps(solver_stats),
-                _dumps(analytics) if analytics is not None else None,
-                logs,
-                error_message,
-                _dumps(warnings),
-                str(output_xlsx_path) if output_xlsx_path else None,
-                str(output_json_path) if output_json_path else None,
-                utc_now(),
-                job_id,
-            ),
-        )
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE timetable_jobs
+                SET status = %s,
+                    solution_json = %s,
+                    solver_stats_json = %s,
+                    analytics_json = %s,
+                    logs = %s,
+                    error_message = %s,
+                    warnings_json = %s,
+                    output_xlsx_path = %s,
+                    output_json_path = %s,
+                    completed_at = %s
+                WHERE id = %s
+                """,
+                (
+                    status,
+                    _dumps(solution) if solution is not None else None,
+                    _dumps(solver_stats),
+                    _dumps(analytics) if analytics is not None else None,
+                    logs,
+                    error_message,
+                    _dumps(warnings),
+                    str(output_xlsx_path) if output_xlsx_path else None,
+                    str(output_json_path) if output_json_path else None,
+                    utc_now(),
+                    job_id,
+                ),
+            )
 
 
-def _row_to_job(row: sqlite3.Row | None) -> dict[str, Any] | None:
+def _row_to_job(row: dict | None) -> dict[str, Any] | None:
     if row is None:
         return None
     return {
