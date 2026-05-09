@@ -11,7 +11,7 @@ from .database import init_db, mark_running_jobs_failed
 from .jobs import JobRunner
 from .routes import api_router
 from .seed import seed_demo_data
-
+from fastapi.middleware.cors import CORSMiddleware
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     app_settings = settings or Settings.from_env()
@@ -47,6 +47,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title="NEP 2020 Smart Timetable Alpha API",
         version="0.1.0",
         lifespan=lifespan,
+    )
+    app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
     )
     app.include_router(api_router)
     dist_dir = Path(__file__).resolve().parent.parent / "frontend" / "dist"
