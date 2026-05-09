@@ -3,3 +3,4 @@ uvicorn
 PyJWT
 httpx
 ortools
+openpyxl
