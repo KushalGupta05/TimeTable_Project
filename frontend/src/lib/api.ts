@@ -14,7 +14,11 @@ export class ApiError extends Error {
 }
 
 export function apiRoot(): string {
-  return (import.meta.env.VITE_API_ROOT as string | undefined) ?? "/api/v1";
+  return (
+    (import.meta.env.VITE_API_ROOT as string | undefined) ??
+    (import.meta.env.VITE_API_URL as string | undefined) ??
+    "/api/v1"
+  );
 }
 
 export async function apiJson<T>(
