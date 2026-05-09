@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import { apiJson } from "../lib/api";
+import { ApiError, apiJson } from "../lib/api";
 import type {
   Analytics,
   BacklogStudent,
@@ -78,9 +78,20 @@ export function useJob(
     queryKey: ["job", currentSessionId, jobId],
     queryFn: () => apiJson<JobOut>(`/jobs/${jobId}`),
     enabled: Boolean(jobId) && Boolean(currentSessionId),
+    retry: (failureCount, error) => {
+      if (error instanceof ApiError && error.status === 404) {
+        return false;
+      }
+      return failureCount < 1;
+    },
     refetchInterval:
       typeof refetchInterval === "function"
-        ? (query) => refetchInterval(query.state.data as JobOut | undefined)
+        ? (query) => {
+            if (query.state.error) {
+              return false;
+            }
+            return refetchInterval(query.state.data as JobOut | undefined);
+          }
         : refetchInterval,
   });
 }

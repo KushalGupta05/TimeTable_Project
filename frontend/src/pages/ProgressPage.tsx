@@ -3,7 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 
 import { useJob } from "../hooks/useData";
 import { Badge, Button, Card, Icon, PageHeader, ProgressStepper } from "../components/ui";
-import { estimateRequestedSessions, formatDateTime, formatDuration, isTerminal, statusTone } from "../lib/utils";
+import { formatDateTime, formatDuration, isTerminal, statusTone, summarizeError } from "../lib/utils";
 
 export function ProgressPage() {
   const navigate = useNavigate();
@@ -47,7 +47,22 @@ export function ProgressPage() {
         actions={job ? <Badge tone={statusTone(job.status)}>{job.status}</Badge> : null}
       />
 
-      {job ? (
+      {jobQuery.error ? (
+        <Card>
+          <h3>Job not available in this session</h3>
+          <p>{summarizeError(jobQuery.error)}</p>
+          <p className="muted">
+            This usually means the page is pointing at an old job id from another academic session.
+          </p>
+          <div className="action-row">
+            <Button tone="secondary" icon={<Icon name="dashboard" />} onClick={() => navigate("/admin/dashboard")}>
+              Back to Dashboard
+            </Button>
+          </div>
+        </Card>
+      ) : null}
+
+      {!jobQuery.error && job ? (
         <>
           <Card className="progress-hero-card">
             <div className="job-topline">
@@ -83,9 +98,9 @@ export function ProgressPage() {
             </div>
           </Card>
         </>
-      ) : (
+      ) : !jobQuery.error ? (
         <Card><p>Loading job state...</p></Card>
-      )}
+      ) : null}
     </div>
   );
 }

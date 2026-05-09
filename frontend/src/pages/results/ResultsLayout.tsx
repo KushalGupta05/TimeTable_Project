@@ -1,9 +1,9 @@
 import { createContext, useContext } from "react";
-import { NavLink, Outlet, useOutletContext, useParams } from "react-router-dom";
+import { NavLink, Outlet, useNavigate, useOutletContext, useParams } from "react-router-dom";
 
 import { useAnalytics, useJob, useTimetable } from "../../hooks/useData";
 import { Badge, Button, Card, Icon, PageHeader } from "../../components/ui";
-import { formatDateTime, statusTone } from "../../lib/utils";
+import { formatDateTime, statusTone, summarizeError } from "../../lib/utils";
 import type { Analytics, JobOut, TimetableEntry } from "../../types";
 import { apiBlob } from "../../lib/api";
 
@@ -15,6 +15,7 @@ interface ResultsContextValue {
 }
 
 export function ResultsLayout() {
+  const navigate = useNavigate();
   const { jobId = "" } = useParams();
   const jobQuery = useJob(jobId);
   const timetableQuery = useTimetable(jobId, Boolean(jobQuery.data));
@@ -28,6 +29,23 @@ export function ResultsLayout() {
     link.download = `timetable-${jobId}.xlsx`;
     link.click();
     window.URL.revokeObjectURL(url);
+  }
+
+  if (jobQuery.error) {
+    return (
+      <div className="page-stack">
+        <PageHeader title="Results" description="This saved route does not match the currently selected academic session." />
+        <Card>
+          <h3>Job not available in this session</h3>
+          <p>{summarizeError(jobQuery.error)}</p>
+          <div className="action-row">
+            <Button tone="secondary" icon={<Icon name="dashboard" />} onClick={() => navigate("/admin/dashboard")}>
+              Back to Dashboard
+            </Button>
+          </div>
+        </Card>
+      </div>
+    );
   }
 
   if (!jobQuery.data || !timetableQuery.data || !analyticsQuery.data) {
