@@ -1,0 +1,115 @@
+import { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
+
+import { apiJson } from "../lib/api";
+import type {
+  Analytics,
+  BacklogStudent,
+  Faculty,
+  JobOut,
+  Room,
+  StudentGroup,
+  Subject,
+  TimetableEntry,
+} from "../types";
+import { useWorkspace } from "../workspace";
+
+export function useSubjects() {
+  const { currentSessionId } = useWorkspace();
+  return useQuery({
+    queryKey: ["subjects", currentSessionId],
+    queryFn: () => apiJson<Subject[]>("/subjects"),
+    enabled: Boolean(currentSessionId),
+  });
+}
+
+export function useFaculty() {
+  const { currentSessionId } = useWorkspace();
+  return useQuery({
+    queryKey: ["faculty", currentSessionId],
+    queryFn: () => apiJson<Faculty[]>("/faculty"),
+    enabled: Boolean(currentSessionId),
+  });
+}
+
+export function useRooms() {
+  const { currentSessionId } = useWorkspace();
+  return useQuery({
+    queryKey: ["rooms", currentSessionId],
+    queryFn: () => apiJson<Room[]>("/rooms"),
+    enabled: Boolean(currentSessionId),
+  });
+}
+
+export function useGroups() {
+  const { currentSessionId } = useWorkspace();
+  return useQuery({
+    queryKey: ["groups", currentSessionId],
+    queryFn: () => apiJson<StudentGroup[]>("/student-groups"),
+    enabled: Boolean(currentSessionId),
+  });
+}
+
+export function useBacklogStudents() {
+  const { currentSessionId } = useWorkspace();
+  return useQuery({
+    queryKey: ["backlogStudents", currentSessionId],
+    queryFn: () => apiJson<BacklogStudent[]>("/backlog-students"),
+    enabled: Boolean(currentSessionId),
+  });
+}
+
+export function useJobs(limit = 10, refetchInterval?: number | false) {
+  const { currentSessionId } = useWorkspace();
+  return useQuery({
+    queryKey: ["jobs", currentSessionId, limit],
+    queryFn: () => apiJson<JobOut[]>(`/jobs?limit=${limit}`),
+    enabled: Boolean(currentSessionId),
+    refetchInterval,
+  });
+}
+
+export function useJob(
+  jobId: string | undefined,
+  refetchInterval?: number | false | ((job: JobOut | undefined) => number | false),
+) {
+  const { currentSessionId } = useWorkspace();
+  return useQuery({
+    queryKey: ["job", currentSessionId, jobId],
+    queryFn: () => apiJson<JobOut>(`/jobs/${jobId}`),
+    enabled: Boolean(jobId) && Boolean(currentSessionId),
+    refetchInterval:
+      typeof refetchInterval === "function"
+        ? (query) => refetchInterval(query.state.data as JobOut | undefined)
+        : refetchInterval,
+  });
+}
+
+export function useTimetable(jobId: string | undefined, enabled = true) {
+  const { currentSessionId } = useWorkspace();
+  return useQuery({
+    queryKey: ["job", currentSessionId, jobId, "timetable"],
+    queryFn: () => apiJson<TimetableEntry[]>(`/jobs/${jobId}/timetable`),
+    enabled: Boolean(jobId) && enabled && Boolean(currentSessionId),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useAnalytics(jobId: string | undefined, enabled = true) {
+  const { currentSessionId } = useWorkspace();
+  return useQuery({
+    queryKey: ["job", currentSessionId, jobId, "analytics"],
+    queryFn: () => apiJson<Analytics>(`/jobs/${jobId}/analytics`),
+    enabled: Boolean(jobId) && enabled && Boolean(currentSessionId),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useLatestCompletedJob(limit = 10) {
+  const jobsQuery = useJobs(limit);
+  const latestCompleted = useMemo(
+    () => jobsQuery.data?.find((job) => job.status === "DONE" || job.status === "FEASIBLE") ?? null,
+    [jobsQuery.data],
+  );
+  return { ...jobsQuery, latestCompleted };
+}

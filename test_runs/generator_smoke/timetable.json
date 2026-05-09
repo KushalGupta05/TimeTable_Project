@@ -1,0 +1,25 @@
+[
+  {
+    "session_id": 0,
+    "subject": "TEST SUBJECT",
+    "type": "Theory",
+    "course_type": "Major",
+    "group": "IT 1-A",
+    "batch": null,
+    "batch_num": null,
+    "program": "FYUP",
+    "day": 4,
+    "day_name": "Friday",
+    "start_slot": 0,
+    "end_slot": 1,
+    "time": "09:30-10:30",
+    "duration": 1,
+    "workload": 1,
+    "room_id": 0,
+    "room": "Room T1",
+    "room_type": "Theory",
+    "faculty_id": 0,
+    "faculty": "Test Faculty",
+    "faculty_type": "Assistant Professor"
+  }
+]

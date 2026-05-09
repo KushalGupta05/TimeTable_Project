@@ -1,0 +1,48 @@
+:root {
+  --color-canvas: #f3f5f8;
+  --color-canvas-elevated: #eef2f6;
+  --color-surface: #fffdfa;
+  --color-surface-strong: #ffffff;
+  --color-surface-muted: #f7f8fb;
+  --color-surface-contrast: #111827;
+  --color-border: #d7dde6;
+  --color-border-strong: #bcc7d6;
+  --color-ink-950: #101828;
+  --color-ink-900: #172033;
+  --color-ink-700: #344054;
+  --color-ink-600: #475467;
+  --color-ink-500: #667085;
+  --color-ink-400: #98a2b3;
+  --color-cobalt-700: #1d4ed8;
+  --color-cobalt-600: #2458d3;
+  --color-cobalt-500: #3b6df2;
+  --color-cobalt-100: #dbe8ff;
+  --color-teal-700: #0f766e;
+  --color-teal-600: #0c8a7f;
+  --color-teal-100: #d7f2ee;
+  --color-amber-700: #b54708;
+  --color-amber-100: #ffedd5;
+  --color-red-700: #b42318;
+  --color-red-100: #fee4e2;
+  --color-green-700: #027a48;
+  --color-green-100: #d1fadf;
+  --shadow-sm: 0 12px 26px rgba(16, 24, 40, 0.06);
+  --shadow-md: 0 18px 38px rgba(16, 24, 40, 0.1);
+  --shadow-lg: 0 28px 54px rgba(16, 24, 40, 0.16);
+  --radius-xs: 10px;
+  --radius-sm: 14px;
+  --radius-md: 18px;
+  --radius-lg: 24px;
+  --page-max-width: 1500px;
+  --sidebar-width: 272px;
+  --sidebar-collapsed-width: 92px;
+  --topbar-height: 84px;
+  --shell-accent: var(--color-cobalt-600);
+  color: var(--color-ink-950);
+  background: var(--color-canvas);
+  font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+}
+
+.app-shell-teacher {
+  --shell-accent: var(--color-teal-600);
+}
