@@ -583,35 +583,16 @@ class Layer1HardConstraintSolver:
         return next((subject for subject in self.subjects if subject["name"] == subject_name), None)
 
     def _block_lunch_crossings(self) -> None:
-        """Ensure no session crosses the lunch window and each student has a break."""
+        """Ensure no session overlaps the lunch window (12:30 - 13:30, slot 3)."""
         for session in self.class_sessions:
             sid = session["id"]
             duration = session["duration"]
             for start_slot in range(self.slots_per_day - duration + 1):
-                # Hard block: No session can cover BOTH lunch slots (Slot 3 and 4)
-                # Slot 3: 12:30-13:30, Slot 4: 13:30-14:30
-                if start_slot <= self.lunch_slot < start_slot + duration and \
-                   start_slot <= self.schedule_config["alternative_lunch_slot"] < start_slot + duration:
+                # Hard block: If a session starting at `start_slot` covers `self.lunch_slot`
+                # (meaning `start_slot <= self.lunch_slot < start_slot + duration`)
+                # it is INVALID.
+                if start_slot <= self.lunch_slot < start_slot + duration:
                     self.model.Add(self.variables[sid]["slot"] != start_slot)
-                
-                # Also, no session can cross 12:30-13:30 if it's longer than 1 hour? 
-                # Labs (duration 2+) should probably avoid starting at 11:30 or 12:30.
-                if duration >= 2:
-                    # If start is 11:30 (Slot 2), it ends at 13:30 (covers Slot 2, 3). Primary lunch is 12:30.
-                    # This is allowed as long as Slot 4 is free.
-                    pass
-
-        # FOR STUDENTS: Every cohort MUST have at least one of {Slot 3, Slot 4} free every day.
-        cohorts = self._build_student_cohorts()
-        for cohort_name, sessions in cohorts.items():
-            for day in range(len(self.days)):
-                slot3_occ = self._get_cohort_occupied(cohort_name, sessions, day, self.lunch_slot)
-                slot4_occ = self._get_cohort_occupied(cohort_name, sessions, day, self.schedule_config["alternative_lunch_slot"])
-                
-                # At least one must be False (Not occupied)
-                # i.e., Not (slot3_occ AND slot4_occ)
-                self.model.AddBoolOr([slot3_occ.Not(), slot4_occ.Not()])
-
     def _add_room_constraints(self) -> None:
         target_dept = getattr(self, "target_department_id", None)
         
