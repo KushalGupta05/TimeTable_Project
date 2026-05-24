@@ -335,29 +335,29 @@ class Layer1HardConstraintSolver:
             sessions = sorted(sessions, key=lambda s: s.get("batch_num") or 0)
             sids = [s["id"] for s in sessions]
 
-            # 1. Same Day Penalty (High: 20,000)
+            # 1. Same Day Penalty 
             # Penalty if any two sessions of the same lab are on different days
             for i in range(len(sids)):
                 for j in range(i + 1, len(sids)):
                     different_day = self.model.NewBoolVar(f"lab_diff_day_{sids[i]}_{sids[j]}")
                     self.model.Add(self.variables[sids[i]]["day"] != self.variables[sids[j]]["day"]).OnlyEnforceIf(different_day)
                     self.model.Add(self.variables[sids[i]]["day"] == self.variables[sids[j]]["day"]).OnlyEnforceIf(different_day.Not())
-                    terms.append(different_day * 20000)
+                    # Normalized penalty
+                    terms.append(different_day * 500)
 
-            # 2. Back-to-Back Penalty (High: 10,000)
+            # 2. Back-to-Back Penalty
             # Only applies if they ARE on the same day
             for i in range(len(sids) - 1):
                 same_day = self.model.NewBoolVar(f"lab_sd_b2b_{sids[i]}_{sids[i+1]}")
                 self.model.Add(self.variables[sids[i]]["day"] == self.variables[sids[i+1]]["day"]).OnlyEnforceIf(same_day)
-                
+
                 b2b = self.model.NewBoolVar(f"lab_b2b_{sids[i]}_{sids[i+1]}")
                 # s2_slot == s1_slot + 2
                 self.model.Add(self.variables[sids[i+1]]["slot"] == self.variables[sids[i]]["slot"] + 2).OnlyEnforceIf([same_day, b2b])
                 self.model.Add(self.variables[sids[i+1]]["slot"] != self.variables[sids[i]]["slot"] + 2).OnlyEnforceIf([same_day, b2b.Not()])
-                
-                # Penalty only if same day but NOT back-to-back
-                terms.append(b2b.Not() * 10000)
 
+                # Penalty only if same day but NOT back-to-back
+                terms.append(b2b.Not() * 300)
 
 
     def _add_resource_locks(self) -> None:
@@ -514,15 +514,7 @@ class Layer1HardConstraintSolver:
                 # SOFT FALLBACK: High penalty if hard limits cause infeasibility
                 overload = self.model.NewIntVar(0, 100, f"overload_{fid}")
                 self.model.Add(overload >= load_var - max_h)
-                terms.append(overload * 100000) # Massive penalty for fallback
-            
-            # PROBLEM 5 FIX: Penalize zero-hour assignments for non-guest faculty
-            # This forces the solver to use idle faculty to offload overworked ones
-            if fac.get("type") != "Guest Faculty":
-                is_idle = self.model.NewBoolVar(f"fac_idle_{fid}")
-                self.model.Add(load_var == 0).OnlyEnforceIf(is_idle)
-                self.model.Add(load_var > 0).OnlyEnforceIf(is_idle.Not())
-                terms.append(is_idle * 5000) # Penalty for not using an available teacher
+                terms.append(overload * 5000) # Balanced penalty
 
         if self.faculty_load_vars:
             # Filter out Guest Faculty for load balancing so we don't force their hours to match full-time staff
@@ -1202,17 +1194,17 @@ class Layer1HardConstraintSolver:
                 # If a cohort has ANY class on a day, it should ideally start in Slot 0 (09:30) or Slot 1 (10:30)
                 day_is_used = self.model.NewBoolVar(f"day_used_{cohort_name}_{day}")
                 self.model.AddMaxEquality(day_is_used, list(occupied.values()))
-                
+
                 has_morning_start = self.model.NewBoolVar(f"morning_start_{cohort_name}_{day}")
                 # We consider Slot 0 or Slot 1 as a valid morning anchor
                 self.model.AddMaxEquality(has_morning_start, [occupied[0], occupied[1]])
-                
+
                 late_start_violation = self.model.NewBoolVar(f"late_start_{cohort_name}_{day}")
                 self.model.AddBoolAnd([day_is_used, has_morning_start.Not()]).OnlyEnforceIf(late_start_violation)
                 self.model.AddBoolOr([day_is_used.Not(), has_morning_start, late_start_violation])
-                
-                # Penalty (Weight 60,000) for starting the day after 11:30
-                terms.append(late_start_violation * 60000)
+
+                # Normalized Penalty for starting the day after 11:30
+                terms.append(late_start_violation * 1000)
 
                 for slot in self.teaching_slots:
                     before_slots = [s for s in self.teaching_slots if s < slot]
@@ -1227,9 +1219,8 @@ class Layer1HardConstraintSolver:
                         gap = self.model.NewBoolVar(f"gap_{cohort_name}_{day}_{slot}")
                         self.model.AddBoolAnd([before, after, occupied[slot].Not()]).OnlyEnforceIf(gap)
                         self.model.AddBoolOr([before.Not(), after.Not(), occupied[slot], gap])
-                        # Extremely high penalty to hit < 40 target
-                        terms.append(gap * 50000)
-
+                        # Balanced penalty based on configuration
+                        terms.append(gap * cfg.get("student_gap_weight", 500))
                     prev_occ = occupied.get(slot - 1)
                     next_occ = occupied.get(slot + 1)
                     isolated = self.model.NewBoolVar(f"isolated_{cohort_name}_{day}_{slot}")
@@ -1271,7 +1262,7 @@ class Layer1HardConstraintSolver:
                         gap = self.model.NewBoolVar(f"grp_gap_{group_name.replace(' ', '_')}_{day}_{slot}")
                         self.model.AddBoolAnd([before, after, grp_occupied[slot].Not()]).OnlyEnforceIf(gap)
                         self.model.AddBoolOr([before.Not(), after.Not(), grp_occupied[slot], gap])
-                        terms.append(gap * 50000) # Extremely heavy penalty for group scattering
+                        terms.append(gap * cfg.get("student_gap_weight", 500) * 2) # Balanced penalty for group scattering
                 
                 # 2. Merged View Span Penalty (Penalty if span > 4 slots)
                 for s1 in self.teaching_slots:
@@ -1280,7 +1271,7 @@ class Layer1HardConstraintSolver:
                             span_violation = self.model.NewBoolVar(f"span_v_{group_name.replace(' ', '_')}_{day}_{s1}_{s2}")
                             self.model.AddBoolAnd([grp_occupied[s1], grp_occupied[s2]]).OnlyEnforceIf(span_violation)
                             self.model.AddBoolOr([grp_occupied[s1].Not(), grp_occupied[s2].Not(), span_violation])
-                            terms.append(span_violation * 50000) # Extremely heavy penalty for long group days
+                            terms.append(span_violation * cfg.get("student_gap_weight", 500) * 2) # Balanced penalty for long group days
 
                 # CONSTRAINT 3: WASTED DAY ELIMINATION
                 # A day with only 1 batch lab (2 slots) and 0 theory is a wasted day.
@@ -1323,7 +1314,7 @@ class Layer1HardConstraintSolver:
                 self.model.AddBoolAnd([th_zero, lab_one_batch]).OnlyEnforceIf(is_wasted)
                 self.model.AddBoolOr([th_zero.Not(), lab_one_batch.Not(), is_wasted])
 
-                terms.append(is_wasted * 50000)
+                terms.append(is_wasted * cfg.get("wasted_day_weight", 800))
 
     def _add_compression_penalties(self, terms: list[Any]) -> None:
         """Encourage finishing the week in 4 days for specific years."""

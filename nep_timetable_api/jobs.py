@@ -212,7 +212,7 @@ class JobRunner:
                             )
                             
                             # Pre-compute global faculty overloads for each candidate
-                            faculty_capacities = {f["name"]: int(f.get("max_hours", 20)) for f in inputs.get("faculty", [])}
+                            faculty_capacities = {f["name"]: int(f.get("max_hours") or 20) for f in inputs.get("faculty", [])}
                             global_overloads = []
                             from collections import defaultdict
                             for cand in candidates:
