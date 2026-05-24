@@ -661,8 +661,7 @@ class Layer1HardConstraintSolver:
                                 faculty_id=fac.get("id"),
                                 slot=0,
                                 day=0,
-                                session_id=getattr(self, "session_id", ""),
-                                db="D:\\SIH-DEMO\\Demo\\output_quick\\nep_timetable_alpha.db"
+                                session_id=getattr(self, "session_id", "")
                             )
                             if sub:
                                 sub_fid = next((i for i, f in enumerate(self.faculty) if f.get("id") == sub["id"]), None)

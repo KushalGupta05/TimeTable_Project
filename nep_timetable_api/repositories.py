@@ -1015,6 +1015,25 @@ def complete_job(
         )
 
 
+def archive_session_jobs(settings: Settings, tenant_id: str, session_id: str, exclude_job_id: str) -> None:
+    """
+    Mark all DONE/FEASIBLE jobs for a session as ARCHIVED, 
+    except for the newly completed winning job.
+    """
+    with connect(settings) as conn:
+        conn.execute(
+            """
+            UPDATE timetable_jobs
+            SET status = 'ARCHIVED'
+            WHERE tenant_id = ? 
+              AND session_id = ? 
+              AND id != ?
+              AND status IN ('DONE', 'FEASIBLE')
+            """,
+            (tenant_id, session_id, exclude_job_id),
+        )
+
+
 def _row_to_job(row: sqlite3.Row | None) -> dict[str, Any] | None:
     if row is None:
         return None

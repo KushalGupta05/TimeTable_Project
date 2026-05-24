@@ -25,6 +25,7 @@ from .repositories import (
     get_unique_active_session,
     list_pending_jobs,
     start_job,
+    archive_session_jobs,
 )
 
 
@@ -292,6 +293,12 @@ class JobRunner:
                         output_xlsx_path=xlsx_path,
                         output_json_path=output_json,
                     )
+
+                    # If this was a Global Mode run, archive all previous jobs for this session
+                    # to prevent "Phantom Locks" in future Silo Mode runs.
+                    if not target_dept_id:
+                        print(f"   [JOBS] Global run complete. Archiving previous jobs for session {active_session_id}...")
+                        archive_session_jobs(self.settings, tenant_id, active_session_id, exclude_job_id=job_id)
                 else:
                     solver_status = solver_stats.get("status")
                     job_status = "INFEASIBLE" if solver_status == "INFEASIBLE" else "FAILED"
