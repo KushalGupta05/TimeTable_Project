@@ -71,7 +71,9 @@ export function GeneratePage() {
         <Card className="settings-card">
           <div className="card-header">
             <h3>Solver Settings</h3>
-            <Badge tone="info">Department Silo Mode</Badge>
+            <Badge tone={targetDept ? "warning" : "info"}>
+              {targetDept ? "Department Silo Mode" : "Global Mode"}
+            </Badge>
           </div>
           <div className="field">
             <label>Target Department (Generation Scope)</label>
