@@ -709,7 +709,7 @@ def get_job_logs_route(
             pass # fallback to db
 
     # Fallback to database logs_excerpt if file not found (e.g. older jobs)
-    job_full = get_job(settings, user["tenant_id"], job_id, session["id"])
+    job_full = get_job(settings, user["tenant_id"], job_id, session_id=session["id"])
     if job_full and job_full.get("logs"):
         return {"logs": job_full["logs"][-10000:]}
     
