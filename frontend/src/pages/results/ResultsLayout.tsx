@@ -3,9 +3,10 @@ import { NavLink, Outlet, useNavigate, useOutletContext, useParams } from "react
 
 import { useAnalytics, useJob, useTimetable } from "../../hooks/useData";
 import { Badge, Button, Card, Icon, PageHeader } from "../../components/ui";
+import { useAuth } from "../../auth";
 import { formatDateTime, statusTone, summarizeError } from "../../lib/utils";
 import type { Analytics, JobOut, TimetableEntry } from "../../types";
-import { apiBlob } from "../../lib/api";
+import { ApiError, apiBlob } from "../../lib/api";
 
 interface ResultsContextValue {
   jobId: string;
@@ -17,9 +18,12 @@ interface ResultsContextValue {
 export function ResultsLayout() {
   const navigate = useNavigate();
   const { jobId = "" } = useParams();
+  const { logout } = useAuth();
   const jobQuery = useJob(jobId);
   const timetableQuery = useTimetable(jobId, Boolean(jobQuery.data));
   const analyticsQuery = useAnalytics(jobId, Boolean(jobQuery.data));
+  const pageError = jobQuery.error ?? timetableQuery.error ?? analyticsQuery.error;
+  const isAuthError = (pageError as any)?.status === 401;
 
   async function downloadExcel() {
     const blob = await apiBlob(`/jobs/${jobId}/export`);
@@ -31,14 +35,26 @@ export function ResultsLayout() {
     window.URL.revokeObjectURL(url);
   }
 
-  if (jobQuery.error) {
+  if (pageError) {
     return (
       <div className="page-stack">
-        <PageHeader title="Results" description="This saved route does not match the currently selected academic session." />
+        <PageHeader
+          title="Results"
+          description={
+            isAuthError
+              ? "Your sign-in session needs to be restored before this timetable can load."
+              : "This saved route does not match the currently selected academic session."
+          }
+        />
         <Card>
-          <h3>Job not available in this session</h3>
-          <p>{summarizeError(jobQuery.error)}</p>
+          <h3>{isAuthError ? "Session expired" : "Job not available in this session"}</h3>
+          <p>{summarizeError(pageError)}</p>
           <div className="action-row">
+            {isAuthError ? (
+              <Button icon={<Icon name="logout" />} onClick={logout}>
+                Sign in Again
+              </Button>
+            ) : null}
             <Button tone="secondary" icon={<Icon name="dashboard" />} onClick={() => navigate("/admin/dashboard")}>
               Back to Dashboard
             </Button>

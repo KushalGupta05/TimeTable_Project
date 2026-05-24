@@ -3,10 +3,11 @@ import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 
 import { apiJson } from "../lib/api";
-import { useFaculty, useGroups, useRooms, useSubjects } from "../hooks/useData";
+import { useDepartments, useFaculty, useGroups, useRooms, useSubjects } from "../hooks/useData";
 import type { JobOut } from "../types";
 import { Badge, Button, Card, Icon, PageHeader } from "../components/ui";
 import { summarizeError } from "../lib/utils";
+import { validatePreFlight } from "../lib/validation";
 
 const comfortDefaults = {
   late_slot_weight: 4,
@@ -17,6 +18,7 @@ const comfortDefaults = {
   faculty_gap_weight: 4,
   max_student_hours_per_day: 6,
   max_faculty_hours_per_day: 5,
+  lab_sync_weight: 6000,
 };
 
 export function GeneratePage() {
@@ -25,72 +27,15 @@ export function GeneratePage() {
   const facultyQuery = useFaculty();
   const roomsQuery = useRooms();
   const groupsQuery = useGroups();
+  const { data: departments } = useDepartments();
   const [timeoutSeconds, setTimeoutSeconds] = useState(900);
   const [comfortConfig, setComfortConfig] = useState(comfortDefaults);
+  const [targetDept, setTargetDept] = useState("");
 
-  const validations = useMemo(() => {
-    const subjects = subjectsQuery.data ?? [];
-    const faculty = facultyQuery.data ?? [];
-    const rooms = roomsQuery.data ?? [];
-    const groups = groupsQuery.data ?? [];
-    const subjectNames = new Set(subjects.map((subject) => subject.name));
-    const theoryRooms = rooms.filter((room) => room.room_type === "Theory" || room.room_type === "Both");
-    const labRooms = rooms.filter((room) => room.room_type === "Lab" || room.room_type === "Both");
-    const rows: Array<{ tone: "success" | "warning" | "danger"; message: string }> = [];
-
-    rows.push({
-      tone: faculty.length ? "success" : "danger",
-      message: faculty.length
-        ? `Faculty qualification coverage: ${faculty.length} faculty records available`
-        : "ERROR: add faculty records before generation.",
-    });
-
-    const missingCurriculum = groups.filter((group) => group.subjects.length === 0);
-    rows.push({
-      tone: missingCurriculum.length ? "warning" : "success",
-      message: missingCurriculum.length
-        ? `${missingCurriculum.length} groups still need assigned subjects.`
-        : "All student groups have assigned curriculum subjects.",
-    });
-
-    const roomErrors = groups.filter(
-      (group) => !theoryRooms.some((room) => room.capacity >= group.size),
-    );
-    rows.push({
-      tone: roomErrors.length ? "danger" : "success",
-      message: roomErrors.length
-        ? `ERROR: ${roomErrors[0].name} does not fit any theory-capable room.`
-        : "Theory room capacity is compatible with all sections.",
-    });
-
-    const labProblems = groups.filter((group) => {
-      const hasLab = group.subjects.some((subjectName) => (subjects.find((subject) => subject.name === subjectName)?.lab_credits ?? 0) > 0);
-      const batchSize = Math.ceil(group.size / Math.max(group.num_batches, 1));
-      return hasLab && !labRooms.some((room) => room.capacity >= batchSize);
-    });
-    rows.push({
-      tone: labProblems.length ? "danger" : "success",
-      message: labProblems.length
-        ? `ERROR: no lab room can hold a ${labProblems[0].name} batch.`
-        : "Lab room capacity looks ready for all practical batches.",
-    });
-
-    const uncovered = groups.flatMap((group) =>
-      group.subjects.filter(
-        (subjectName) =>
-          subjectNames.has(subjectName) &&
-          !faculty.some((member) => member.qualified_subjects.includes(subjectName)),
-      ),
-    );
-    rows.push({
-      tone: uncovered.length ? "warning" : "success",
-      message: uncovered.length
-        ? `Warning: some subjects may lack qualified faculty coverage (${Array.from(new Set(uncovered)).slice(0, 2).join(", ")}).`
-        : "Every scheduled subject has at least one qualified faculty member.",
-    });
-
-    return rows;
-  }, [facultyQuery.data, groupsQuery.data, roomsQuery.data, subjectsQuery.data]);
+  const validations = useMemo(
+    () => validatePreFlight(facultyQuery.data, groupsQuery.data, roomsQuery.data, subjectsQuery.data, targetDept),
+    [facultyQuery.data, groupsQuery.data, roomsQuery.data, subjectsQuery.data, targetDept]
+  );
 
   const canGenerate = validations.every((row) => row.tone !== "danger");
   const estimatedMinutes = Math.max(4, Math.round(((groupsQuery.data?.length ?? 1) * (subjectsQuery.data?.length ?? 1)) / 4));
@@ -102,6 +47,7 @@ export function GeneratePage() {
         body: JSON.stringify({
           timeout_seconds: timeoutSeconds,
           comfort_config: comfortConfig,
+          target_department_id: targetDept || null,
         }),
       }),
     onSuccess: (job) => {
@@ -125,7 +71,22 @@ export function GeneratePage() {
         <Card className="settings-card">
           <div className="card-header">
             <h3>Solver Settings</h3>
-            <Badge tone="info">Backend-light mode</Badge>
+            <Badge tone="info">Department Silo Mode</Badge>
+          </div>
+          <div className="field">
+            <label>Target Department (Generation Scope)</label>
+            <select value={targetDept} onChange={(e) => setTargetDept(e.target.value)}>
+              <option value="">Whole College (Global Run)</option>
+              {departments?.map((dept) => (
+                <option key={dept.id} value={dept.id}>
+                  {dept.name} ({dept.code})
+                </option>
+              ))}
+            </select>
+            <p className="muted" style={{ fontSize: "0.75rem", marginTop: "0.5rem" }}>
+              Note: FCFS resource locking applies. If you select a department, 
+              previously generated slots for shared teachers/rooms will be preserved.
+            </p>
           </div>
           <div className="field range-field">
             <label>Solver Timeout: {timeoutSeconds}s</label>
@@ -196,6 +157,17 @@ export function GeneratePage() {
               max={100}
               value={comfortConfig.faculty_gap_weight}
               onChange={(event) => setComfortConfig((current) => ({ ...current, faculty_gap_weight: Number(event.target.value) }))}
+            />
+          </div>
+          <div className="field range-field">
+            <label>Lab Sync Priority (Latin Square): {comfortConfig.lab_sync_weight}</label>
+            <input
+              type="range"
+              min={1000}
+              max={10000}
+              step={500}
+              value={comfortConfig.lab_sync_weight}
+              onChange={(event) => setComfortConfig((current) => ({ ...current, lab_sync_weight: Number(event.target.value) }))}
             />
           </div>
         </Card>

@@ -72,6 +72,7 @@ export async function parseImportWorkbook(kind: ImportKind, file: File): Promise
       lab_credits: asNumber(headerValue(row, "Lab Credits", "Lab Credits"), 0),
       course_type: asText(headerValue(row, "Course Type")) || "Major",
       semester: asOptionalText(headerValue(row, "Semester")),
+      department_id: asOptionalText(headerValue(row, "Department", "Dept")),
     }));
   }
   if (kind === "faculty") {
@@ -79,7 +80,9 @@ export async function parseImportWorkbook(kind: ImportKind, file: File): Promise
       name: asText(headerValue(row, "Name")),
       designation: asText(headerValue(row, "Designation")) || "Assistant Professor",
       email: asOptionalText(headerValue(row, "Email")),
+      password: asOptionalText(headerValue(row, "Password")),
       qualified_subjects: splitList(headerValue(row, "Qualified Subjects", "Subjects")),
+      departments: splitList(headerValue(row, "Department", "Departments", "Dept")),
       reserved_internship_hours: asNumber(headerValue(row, "Reserved Internship Hours"), 1),
       reserved_project_hours: asNumber(headerValue(row, "Reserved Project Hours"), 1),
       max_hours: asOptionalText(headerValue(row, "Max Hours"))
@@ -94,6 +97,7 @@ export async function parseImportWorkbook(kind: ImportKind, file: File): Promise
       capacity: asNumber(headerValue(row, "Capacity"), 0),
       building: asOptionalText(headerValue(row, "Building")),
       floor: asOptionalText(headerValue(row, "Floor")),
+      departments: splitList(headerValue(row, "Department", "Departments", "Dept")),
     }));
   }
   if (kind === "student_groups") {
@@ -104,6 +108,7 @@ export async function parseImportWorkbook(kind: ImportKind, file: File): Promise
       size: asNumber(headerValue(row, "Size", "Students"), 0),
       num_batches: asNumber(headerValue(row, "Num Batches", "Batches"), 3),
       subjects: splitList(headerValue(row, "Subjects", "Curriculum Subjects")),
+      department_id: asOptionalText(headerValue(row, "Department", "Dept")),
     }));
   }
 

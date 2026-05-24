@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { apiJson } from "../lib/api";
 import { ExcelImportPanel } from "../components/ExcelImportPanel";
-import { useSubjects } from "../hooks/useData";
+import { useDepartments, useSubjects } from "../hooks/useData";
 import type { Subject } from "../types";
 import { Badge, Button, Card, Drawer, Icon, PageHeader } from "../components/ui";
 import { summarizeError } from "../lib/utils";
@@ -15,6 +15,7 @@ interface SubjectFormValues {
   lab_credits: number;
   course_type: string;
   semester: string;
+  department_id: string;
 }
 
 const defaultValues: SubjectFormValues = {
@@ -23,11 +24,13 @@ const defaultValues: SubjectFormValues = {
   lab_credits: 0,
   course_type: "Major",
   semester: "",
+  department_id: "",
 };
 
 export function SubjectsPage() {
   const queryClient = useQueryClient();
   const subjectsQuery = useSubjects();
+  const { data: departments } = useDepartments();
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Subject | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -41,6 +44,7 @@ export function SubjectsPage() {
         lab_credits: editing.lab_credits,
         course_type: editing.course_type,
         semester: editing.semester ?? "",
+        department_id: editing.department_id ?? "",
       });
     } else {
       form.reset(defaultValues);
@@ -60,6 +64,7 @@ export function SubjectsPage() {
         body: JSON.stringify({
           ...values,
           semester: values.semester || null,
+          department_id: values.department_id || null,
         }),
       });
     },
@@ -110,6 +115,7 @@ export function SubjectsPage() {
             <thead>
               <tr>
                 <th>Subject Name</th>
+                <th>Department</th>
                 <th>Theory Credits</th>
                 <th>Lab Credits</th>
                 <th>Course Type</th>
@@ -121,6 +127,11 @@ export function SubjectsPage() {
               {filtered.map((subject) => (
                 <tr key={subject.id}>
                   <td>{subject.name}</td>
+                  <td>
+                    <Badge tone="neutral">
+                      {departments?.find((d) => d.id === subject.department_id)?.code ?? "GLOBAL"}
+                    </Badge>
+                  </td>
                   <td>{subject.credits}</td>
                   <td>{subject.lab_credits}</td>
                   <td><Badge tone="info">{subject.course_type}</Badge></td>
@@ -159,6 +170,17 @@ export function SubjectsPage() {
           <div className="field">
             <label>Subject Name</label>
             <input {...form.register("name", { required: true })} />
+          </div>
+          <div className="field">
+            <label>Owning Department</label>
+            <select {...form.register("department_id")}>
+              <option value="">GLOBAL (Shared)</option>
+              {departments?.map((dept) => (
+                <option key={dept.id} value={dept.id}>
+                  {dept.name} ({dept.code})
+                </option>
+              ))}
+            </select>
           </div>
           <div className="form-grid">
             <div className="field">

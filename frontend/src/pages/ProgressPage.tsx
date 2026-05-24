@@ -1,7 +1,9 @@
 import { useEffect, useMemo } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 
 import { useJob } from "../hooks/useData";
+import { apiJson } from "../lib/api";
 import { Badge, Button, Card, Icon, PageHeader, ProgressStepper } from "../components/ui";
 import { formatDateTime, formatDuration, isTerminal, statusTone, summarizeError } from "../lib/utils";
 
@@ -11,8 +13,17 @@ export function ProgressPage() {
   const jobQuery = useJob(jobId, (job) => (!job || !isTerminal(job.status) ? 2000 : false));
   const job = jobQuery.data;
 
+  const logsQuery = useQuery({
+    queryKey: ["jobLogs", jobId],
+    queryFn: () => apiJson<{ logs: string }>(`/jobs/${jobId}/logs`),
+    refetchInterval: (query) => (job && !isTerminal(job.status) ? 2000 : false),
+    enabled: Boolean(jobId),
+  });
+
+  const liveLogs = logsQuery.data?.logs || job?.logs_excerpt || "Waiting for solver output...";
+
   const steps = useMemo(() => {
-    const logs = job?.logs_excerpt ?? "";
+    const logs = liveLogs;
     const status = job?.status ?? "PENDING";
     return [
       { label: "Session Creation", state: logs.includes("Creating class sessions") ? "done" : status === "PENDING" ? "active" : "pending" },
@@ -34,10 +45,10 @@ export function ProgressPage() {
   }, [job, navigate]);
 
   const totalSessions = useMemo(() => {
-    const logs = job?.logs_excerpt ?? "";
+    const logs = liveLogs;
     const match = logs.match(/Total sessions:\s+(\d+)/);
     return match ? Number(match[1]) : null;
-  }, [job?.logs_excerpt]);
+  }, [liveLogs]);
 
   return (
     <div className="page-stack">
@@ -90,7 +101,7 @@ export function ProgressPage() {
               <h3>Live Solver Log</h3>
               {job.status === "RUNNING" ? <Badge tone="info">Polling</Badge> : null}
             </div>
-            <pre className="log-panel">{job.logs_excerpt ?? "Waiting for solver output..."}</pre>
+            <pre className="log-panel">{liveLogs}</pre>
             <div className="action-row">
               <Button tone="secondary" icon={<Icon name="results" />} onClick={() => navigate(`/admin/jobs/${job.id}/results/sections`)}>
                 View Results

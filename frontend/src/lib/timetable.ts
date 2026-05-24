@@ -2,7 +2,7 @@ import type { BacklogSupportRow, TimetableEntry } from "../types";
 import { DAYS, TIME_LABELS } from "./utils";
 
 export interface GridCell {
-  entry?: TimetableEntry;
+  entries?: TimetableEntry[];
   rowSpan?: number;
   skip?: boolean;
   lunch?: boolean;
@@ -29,10 +29,16 @@ export function buildGrid(entries: TimetableEntry[]): GridCell[][] {
   });
 
   for (const entry of sorted) {
-    matrix[entry.start_slot][entry.day] = {
-      entry,
-      rowSpan: entry.duration,
-    };
+    const cell = matrix[entry.start_slot][entry.day];
+    if (!cell.entries) {
+      matrix[entry.start_slot][entry.day] = {
+        entries: [entry],
+        rowSpan: entry.duration,
+      };
+    } else {
+      cell.entries.push(entry);
+    }
+
     for (let slot = entry.start_slot + 1; slot < entry.end_slot; slot += 1) {
       matrix[slot][entry.day] = { skip: true };
     }

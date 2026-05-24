@@ -7,7 +7,7 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class Settings:
-    database_url: str          # NEW: PostgreSQL connection string
+    database_path: Path
     output_root: Path
     jwt_secret: str
     jwt_algorithm: str = "HS256"
@@ -20,22 +20,16 @@ class Settings:
     demo_tenant_id: str = "demo-tenant"
     demo_tenant_name: str = "GHRCE Demo College"
     demo_session_name: str = "Odd Semester 2025-26"
-    seed_demo_on_startup: bool = True
+    seed_demo_on_startup: bool = False
+    ollama_url: str = "http://localhost:11434"
+    ollama_model: str = "phi3.5:latest"
 
     @classmethod
     def from_env(cls) -> "Settings":
         cwd = Path.cwd()
         secret = os.getenv("NEP_JWT_SECRET", "dev-nep-timetable-secret-change-me")
-
-        # DATABASE_URL takes priority (Supabase/PostgreSQL)
-        # Falls back to SQLite-style URL for local dev only
-        database_url = os.getenv(
-            "DATABASE_URL",
-            f"sqlite:///{cwd / 'nep_timetable_alpha.db'}"  # local fallback (unused on Render)
-        )
-
         return cls(
-            database_url=database_url,
+            database_path=Path(os.getenv("NEP_API_DB", cwd / "nep_timetable_alpha.db")),
             output_root=Path(os.getenv("NEP_OUTPUT_ROOT", cwd / "outputs" / "jobs")),
             jwt_secret=secret,
             access_token_minutes=int(os.getenv("NEP_ACCESS_TOKEN_MINUTES", "15")),
@@ -47,8 +41,10 @@ class Settings:
             demo_tenant_id=os.getenv("NEP_DEMO_TENANT_ID", "demo-tenant"),
             demo_tenant_name=os.getenv("NEP_DEMO_TENANT_NAME", "GHRCE Demo College"),
             demo_session_name=os.getenv("NEP_DEMO_SESSION_NAME", "Odd Semester 2025-26"),
-            seed_demo_on_startup=os.getenv("NEP_SEED_DEMO", "1").lower()
+            seed_demo_on_startup=os.getenv("NEP_SEED_DEMO", "0").lower()
             not in {"0", "false", "no"},
+            ollama_url=os.getenv("OLLAMA_URL", "http://localhost:11434"),
+            ollama_model=os.getenv("OLLAMA_MODEL", "phi3.5:latest"),
         )
 
     @property

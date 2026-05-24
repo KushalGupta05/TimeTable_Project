@@ -28,10 +28,20 @@ export interface AcademicSession {
   created_at: string;
 }
 
+export interface Department {
+  id: string;
+  tenant_id: string;
+  name: string;
+  code: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface Subject {
   id: string;
   tenant_id: string;
   session_id: string;
+  department_id?: string | null;
   name: string;
   credits: number;
   lab_credits: number;
@@ -47,6 +57,7 @@ export interface Faculty {
   designation: string;
   email?: string | null;
   qualified_subjects: string[];
+  departments: string[];
   reserved_internship_hours: number;
   reserved_project_hours: number;
   max_hours?: number | null;
@@ -61,12 +72,14 @@ export interface Room {
   capacity: number;
   building?: string | null;
   floor?: string | null;
+  departments: string[];
 }
 
 export interface StudentGroup {
   id: string;
   tenant_id: string;
   session_id: string;
+  department_id?: string | null;
   name: string;
   program: string;
   year?: number | null;
@@ -105,6 +118,7 @@ export interface JobOut {
   warning_count: number;
   export_available: boolean;
   logs_excerpt?: string | null;
+  target_department_id?: string | null;
 }
 
 export interface ImportSummary {

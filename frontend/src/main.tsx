@@ -4,8 +4,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import App from "./App";
 import { AuthProvider } from "./auth";
+import { AppErrorBoundary } from "./components/ErrorBoundary";
 import { WorkspaceProvider } from "./workspace";
 import "./styles.css";
+import "./styles/semrush-overrides.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -22,7 +24,9 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <WorkspaceProvider>
-          <App />
+          <AppErrorBoundary>
+            <App />
+          </AppErrorBoundary>
         </WorkspaceProvider>
       </AuthProvider>
     </QueryClientProvider>

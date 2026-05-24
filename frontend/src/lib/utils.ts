@@ -86,10 +86,42 @@ export function backlogStatusRank(status?: string): number {
 }
 
 export function summarizeError(error: unknown): string {
+  const detail = summarizeErrorDetail((error as { detail?: unknown } | null)?.detail);
+  if (detail) {
+    return detail;
+  }
   if (error instanceof Error) {
     return error.message;
   }
   return "Something went wrong.";
+}
+
+function summarizeErrorDetail(detail: unknown): string | null {
+  if (!detail) {
+    return null;
+  }
+  if (typeof detail === "string") {
+    return detail;
+  }
+  if (Array.isArray(detail)) {
+    const parts = detail
+      .map((item) => summarizeErrorDetail(item))
+      .filter((item): item is string => Boolean(item));
+    return parts.length ? parts.join("; ") : null;
+  }
+  if (typeof detail === "object") {
+    if ("msg" in detail && typeof detail.msg === "string") {
+      return detail.msg;
+    }
+    if ("detail" in detail) {
+      return summarizeErrorDetail(detail.detail);
+    }
+    const values = Object.values(detail as Record<string, unknown>)
+      .map((value) => summarizeErrorDetail(value))
+      .filter((value): value is string => Boolean(value));
+    return values.length ? values.join("; ") : null;
+  }
+  return String(detail);
 }
 
 export function isTerminal(status: JobStatus): boolean {

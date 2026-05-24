@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import type { TimetableEntry } from "../types";
 import { buildGrid, roomHeatmap } from "../lib/timetable";
@@ -13,6 +13,7 @@ export function TimetableGrid({
   title?: string;
   subtitleForEntry: (entry: TimetableEntry) => ReactNode;
 }) {
+  const [hoveredSubject, setHoveredSubject] = useState<string | null>(null);
   const grid = buildGrid(entries);
 
   return (
@@ -46,7 +47,7 @@ export function TimetableGrid({
                       </td>
                     );
                   }
-                  if (!cell.entry) {
+                  if (!cell.entries || cell.entries.length === 0) {
                     return (
                       <td key={`${day}-${label}`} className="timetable-empty">
                         -
@@ -57,14 +58,32 @@ export function TimetableGrid({
                     <td
                       key={`${day}-${label}`}
                       rowSpan={cell.rowSpan}
-                      className={cls(
-                        "timetable-entry",
-                        cell.entry.type === "Theory" ? "timetable-theory" : "timetable-lab",
-                      )}
+                      className="timetable-cell-container"
                     >
-                      <strong>{cell.entry.subject}</strong>
-                      <span>{subtitleForEntry(cell.entry)}</span>
-                      <small>{cell.entry.room}</small>
+                      <div className="timetable-stack">
+                        {cell.entries.map((entry, idx) => {
+                          const isHovered = hoveredSubject === entry.subject;
+                          const isDimmed = hoveredSubject !== null && hoveredSubject !== entry.subject;
+                          
+                          return (
+                            <div
+                              key={`${entry.subject}-${idx}`}
+                              onMouseEnter={() => setHoveredSubject(entry.subject)}
+                              onMouseLeave={() => setHoveredSubject(null)}
+                              className={cls(
+                                "timetable-entry",
+                                entry.type === "Theory" ? "timetable-theory" : "timetable-lab",
+                                isHovered && "hover-highlight",
+                                isDimmed && "hover-dimmed"
+                              )}
+                            >
+                              <strong>{entry.subject}</strong>
+                              <span>{subtitleForEntry(entry)}</span>
+                              <small>{entry.room}</small>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </td>
                   );
                 })}

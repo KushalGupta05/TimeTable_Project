@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { apiJson } from "../lib/api";
 import { ExcelImportPanel } from "../components/ExcelImportPanel";
-import { useGroups, useSubjects } from "../hooks/useData";
+import { useDepartments, useGroups, useSubjects } from "../hooks/useData";
 import type { StudentGroup } from "../types";
 import { Badge, Button, Card, Drawer, EmptyState, Icon, PageHeader, SearchableMultiSelect } from "../components/ui";
 import { summarizeError } from "../lib/utils";
@@ -16,6 +16,7 @@ interface GroupFormValues {
   size: number;
   num_batches: number;
   subjects: string[];
+  department_id: string;
 }
 
 const defaultValues: GroupFormValues = {
@@ -25,12 +26,14 @@ const defaultValues: GroupFormValues = {
   size: 60,
   num_batches: 3,
   subjects: [],
+  department_id: "",
 };
 
 export function GroupsPage() {
   const queryClient = useQueryClient();
   const groupsQuery = useGroups();
   const subjectsQuery = useSubjects();
+  const { data: departments } = useDepartments();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<StudentGroup | null>(null);
@@ -50,6 +53,7 @@ export function GroupsPage() {
         size: editing.size,
         num_batches: editing.num_batches,
         subjects: editing.subjects,
+        department_id: editing.department_id ?? "",
       });
     } else {
       form.reset(defaultValues);
@@ -63,6 +67,7 @@ export function GroupsPage() {
         body: JSON.stringify({
           ...values,
           year: values.year || null,
+          department_id: values.department_id || null,
         }),
       }),
     onSuccess: async () => {
@@ -112,7 +117,12 @@ export function GroupsPage() {
                 className={`group-card ${selectedGroup?.id === group.id ? "group-card-active" : ""}`}
                 onClick={() => setSelectedId(group.id)}
               >
-                <strong>{group.name}</strong>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+                  <strong>{group.name}</strong>
+                  <Badge tone="neutral">
+                    {departments?.find((d) => d.id === group.department_id)?.code ?? "GLOBAL"}
+                  </Badge>
+                </div>
                 <span>{group.program}</span>
                 <div className="group-card-meta">
                   <Badge tone="info">{group.size} students</Badge>
@@ -189,6 +199,17 @@ export function GroupsPage() {
             <label>Group Name</label>
             <input {...form.register("name", { required: true })} />
           </div>
+          <div className="field">
+            <label>Owning Department</label>
+            <select {...form.register("department_id")}>
+              <option value="">GLOBAL (Shared)</option>
+              {departments?.map((dept) => (
+                <option key={dept.id} value={dept.id}>
+                  {dept.name} ({dept.code})
+                </option>
+              ))}
+            </select>
+          </div>
           <div className="form-grid">
             <div className="field">
               <label>Program</label>
@@ -219,7 +240,7 @@ export function GroupsPage() {
             render={({ field }) => (
               <SearchableMultiSelect
                 label="Assigned Subjects"
-                options={(subjectsQuery.data ?? []).map((subject) => subject.name)}
+                options={(subjectsQuery.data ?? []).map((subject) => ({ value: subject.name, label: subject.name }))}
                 value={field.value}
                 onChange={field.onChange}
               />

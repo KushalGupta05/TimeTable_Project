@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { apiJson } from "../lib/api";
 import { ExcelImportPanel } from "../components/ExcelImportPanel";
-import { useFaculty, useLatestCompletedJob, useAnalytics, useSubjects } from "../hooks/useData";
+import { useDepartments, useFaculty, useLatestCompletedJob, useAnalytics, useSubjects } from "../hooks/useData";
 import type { Faculty } from "../types";
 import { Badge, Button, Card, Drawer, Icon, PageHeader, SearchableMultiSelect } from "../components/ui";
 import { summarizeError } from "../lib/utils";
@@ -14,6 +14,7 @@ interface FacultyFormValues {
   designation: string;
   email: string;
   qualified_subjects: string[];
+  departments: string[];
   reserved_internship_hours: number;
   reserved_project_hours: number;
   max_hours: number | null;
@@ -24,6 +25,7 @@ const defaultValues: FacultyFormValues = {
   designation: "Assistant Professor",
   email: "",
   qualified_subjects: [],
+  departments: [],
   reserved_internship_hours: 1,
   reserved_project_hours: 1,
   max_hours: null,
@@ -33,6 +35,7 @@ export function FacultyPage() {
   const queryClient = useQueryClient();
   const facultyQuery = useFaculty();
   const subjectsQuery = useSubjects();
+  const { data: departments } = useDepartments();
   const latestCompleted = useLatestCompletedJob();
   const analyticsQuery = useAnalytics(latestCompleted.latestCompleted?.id, Boolean(latestCompleted.latestCompleted));
   const [search, setSearch] = useState("");
@@ -47,6 +50,7 @@ export function FacultyPage() {
         designation: editing.designation,
         email: editing.email ?? "",
         qualified_subjects: editing.qualified_subjects,
+        departments: editing.departments ?? [],
         reserved_internship_hours: editing.reserved_internship_hours,
         reserved_project_hours: editing.reserved_project_hours,
         max_hours: editing.max_hours ?? null,
@@ -129,6 +133,7 @@ export function FacultyPage() {
               <tr>
                 <th>Name</th>
                 <th>Designation</th>
+                <th>Departments</th>
                 <th>Email</th>
                 <th>Qualified Subjects</th>
                 <th>Weekly Cap</th>
@@ -141,6 +146,19 @@ export function FacultyPage() {
                 <tr key={member.id}>
                   <td>{member.name}</td>
                   <td>{member.designation}</td>
+                  <td>
+                    <div style={{ display: "flex", gap: "0.25rem", flexWrap: "wrap" }}>
+                      {(member.departments ?? []).length > 0 ? (
+                        member.departments.map((id) => (
+                          <Badge key={id} tone="neutral">
+                            {departments?.find((d) => d.id === id)?.code ?? id}
+                          </Badge>
+                        ))
+                      ) : (
+                        <Badge tone="neutral">GLOBAL</Badge>
+                      )}
+                    </div>
+                  </td>
                   <td>{member.email ?? "-"}</td>
                   <td className="table-list-cell">{member.qualified_subjects.join(", ")}</td>
                   <td>{member.max_hours ?? "-"}</td>
@@ -194,11 +212,24 @@ export function FacultyPage() {
           </div>
           <Controller
             control={form.control}
+            name="departments"
+            render={({ field }) => (
+              <SearchableMultiSelect
+                label="Authorized Departments (Shared Access)"
+                options={(departments ?? []).map((d) => ({ value: d.id, label: `${d.name} (${d.code})` }))}
+                value={field.value}
+                onChange={field.onChange}
+                placeholder="Tag departments..."
+              />
+            )}
+          />
+          <Controller
+            control={form.control}
             name="qualified_subjects"
             render={({ field }) => (
               <SearchableMultiSelect
                 label="Qualified Subjects"
-                options={(subjectsQuery.data ?? []).map((subject) => subject.name)}
+                options={(subjectsQuery.data ?? []).map((subject) => ({ value: subject.name, label: subject.name }))}
                 value={field.value}
                 onChange={field.onChange}
               />

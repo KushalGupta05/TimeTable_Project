@@ -4,10 +4,11 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { apiJson } from "../lib/api";
 import { ExcelImportPanel } from "../components/ExcelImportPanel";
-import { useLatestCompletedJob, useAnalytics, useRooms } from "../hooks/useData";
+import { useDepartments, useLatestCompletedJob, useAnalytics, useRooms } from "../hooks/useData";
 import type { Room } from "../types";
-import { Badge, Button, Card, Drawer, Icon, PageHeader } from "../components/ui";
+import { Badge, Button, Card, Drawer, Icon, PageHeader, SearchableMultiSelect } from "../components/ui";
 import { summarizeError } from "../lib/utils";
+import { Controller } from "react-hook-form";
 
 interface RoomFormValues {
   name: string;
@@ -15,6 +16,7 @@ interface RoomFormValues {
   capacity: number;
   building: string;
   floor: string;
+  departments: string[];
 }
 
 const defaultValues: RoomFormValues = {
@@ -23,11 +25,13 @@ const defaultValues: RoomFormValues = {
   capacity: 60,
   building: "",
   floor: "",
+  departments: [],
 };
 
 export function RoomsPage() {
   const queryClient = useQueryClient();
   const roomsQuery = useRooms();
+  const { data: departments } = useDepartments();
   const latestCompleted = useLatestCompletedJob();
   const analyticsQuery = useAnalytics(latestCompleted.latestCompleted?.id, Boolean(latestCompleted.latestCompleted));
   const [search, setSearch] = useState("");
@@ -43,6 +47,7 @@ export function RoomsPage() {
         capacity: editing.capacity,
         building: editing.building ?? "",
         floor: editing.floor ?? "",
+        departments: editing.departments ?? [],
       });
     } else {
       form.reset(defaultValues);
@@ -119,6 +124,7 @@ export function RoomsPage() {
               <tr>
                 <th>Room Code</th>
                 <th>Type</th>
+                <th>Departments</th>
                 <th>Capacity</th>
                 <th>Building</th>
                 <th>Latest Util%</th>
@@ -130,6 +136,19 @@ export function RoomsPage() {
                 <tr key={room.id}>
                   <td>{room.name}</td>
                   <td><Badge tone={room.room_type === "Lab" ? "success" : room.room_type === "Both" ? "warning" : "info"}>{room.room_type}</Badge></td>
+                  <td>
+                    <div style={{ display: "flex", gap: "0.25rem", flexWrap: "wrap" }}>
+                      {(room.departments ?? []).length > 0 ? (
+                        room.departments.map((id) => (
+                          <Badge key={id} tone="neutral">
+                            {departments?.find((d) => d.id === id)?.code ?? id}
+                          </Badge>
+                        ))
+                      ) : (
+                        <Badge tone="neutral">GLOBAL</Badge>
+                      )}
+                    </div>
+                  </td>
                   <td>{room.capacity}</td>
                   <td>{room.building ?? "-"}</td>
                   <td>{utilizationMap.get(room.name)?.toFixed(1) ?? "-"}</td>
@@ -188,6 +207,19 @@ export function RoomsPage() {
               <input {...form.register("floor")} />
             </div>
           </div>
+          <Controller
+            control={form.control}
+            name="departments"
+            render={({ field }) => (
+              <SearchableMultiSelect
+                label="Authorized Departments (Shared Access)"
+                options={(departments ?? []).map((d) => ({ value: d.id, label: `${d.name} (${d.code})` }))}
+                value={field.value}
+                onChange={field.onChange}
+                placeholder="Tag departments..."
+              />
+            )}
+          />
           {mutation.error ? <div className="form-error-banner">{summarizeError(mutation.error)}</div> : null}
         </form>
       </Drawer>

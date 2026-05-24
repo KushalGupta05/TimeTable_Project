@@ -72,7 +72,30 @@ class AcademicSessionUpdate(StrictModel):
 class AcademicSessionOut(AcademicSessionBase):
     id: str
     tenant_id: str
+    status: str = "inactive"
     created_at: str
+    updated_at: str
+
+
+class DepartmentBase(StrictModel):
+    name: str = Field(min_length=1, max_length=120)
+    code: str = Field(min_length=1, max_length=20)
+
+
+class DepartmentCreate(DepartmentBase):
+    pass
+
+
+class DepartmentUpdate(StrictModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    code: str | None = Field(default=None, min_length=1, max_length=20)
+
+
+class DepartmentOut(DepartmentBase):
+    id: str
+    tenant_id: str
+    created_at: str
+    updated_at: str
 
 
 class SubjectBase(StrictModel):
@@ -81,6 +104,7 @@ class SubjectBase(StrictModel):
     lab_credits: int = Field(ge=0, le=10)
     course_type: CourseType = "Major"
     semester: str | None = Field(default=None, max_length=50)
+    department_id: str | None = None
 
     @model_validator(mode="after")
     def require_any_credit(self) -> "SubjectBase":
@@ -99,6 +123,7 @@ class SubjectUpdate(StrictModel):
     lab_credits: int | None = Field(default=None, ge=0, le=10)
     course_type: CourseType | None = None
     semester: str | None = Field(default=None, max_length=50)
+    department_id: str | None = None
 
 
 class SubjectOut(SubjectBase):
@@ -111,10 +136,13 @@ class FacultyBase(StrictModel):
     name: str = Field(min_length=1, max_length=200)
     designation: Designation
     email: str | None = Field(default=None, max_length=255)
+    password: str | None = Field(default=None, max_length=128)
     qualified_subjects: list[str] = Field(min_length=1)
+    departments: list[str] = Field(default_factory=list)
     reserved_internship_hours: int = Field(default=1, ge=0, le=40)
     reserved_project_hours: int = Field(default=1, ge=0, le=40)
     max_hours: int | None = Field(default=None, gt=0, le=60)
+    max_hours_per_day: int = Field(default=4, ge=1, le=10)
 
     @field_validator("email")
     @classmethod
@@ -128,13 +156,17 @@ class FacultyBase(StrictModel):
             raise ValueError("email must contain @")
         return value
 
-    @field_validator("qualified_subjects")
+    @field_validator("qualified_subjects", "departments")
     @classmethod
-    def normalize_subjects(cls, values: list[str]) -> list[str]:
+    def normalize_lists(cls, values: list[str]) -> list[str]:
         cleaned = [value.strip() for value in values if value.strip()]
-        if not cleaned:
-            raise ValueError("at least one qualified subject is required")
         return sorted(dict.fromkeys(cleaned))
+
+    @model_validator(mode="after")
+    def validate_subjects_present(self) -> "FacultyBase":
+        if not self.qualified_subjects:
+            raise ValueError("at least one qualified subject is required")
+        return self
 
 
 class FacultyCreate(FacultyBase):
@@ -145,10 +177,13 @@ class FacultyUpdate(StrictModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     designation: Designation | None = None
     email: str | None = Field(default=None, max_length=255)
+    password: str | None = Field(default=None, max_length=128)
     qualified_subjects: list[str] | None = None
+    departments: list[str] | None = None
     reserved_internship_hours: int | None = Field(default=None, ge=0, le=40)
     reserved_project_hours: int | None = Field(default=None, ge=0, le=40)
     max_hours: int | None = Field(default=None, gt=0, le=60)
+    max_hours_per_day: int | None = Field(default=None, ge=1, le=10)
 
 
 class FacultyOut(FacultyBase):
@@ -163,6 +198,7 @@ class RoomBase(StrictModel):
     capacity: int = Field(gt=0, le=1000)
     building: str | None = Field(default=None, max_length=100)
     floor: str | None = Field(default=None, max_length=50)
+    departments: list[str] = Field(default_factory=list)
 
 
 class RoomCreate(RoomBase):
@@ -175,6 +211,7 @@ class RoomUpdate(StrictModel):
     capacity: int | None = Field(default=None, gt=0, le=1000)
     building: str | None = Field(default=None, max_length=100)
     floor: str | None = Field(default=None, max_length=50)
+    departments: list[str] | None = None
 
 
 class RoomOut(RoomBase):
@@ -190,6 +227,7 @@ class StudentGroupBase(StrictModel):
     size: int = Field(gt=0, le=1000)
     num_batches: int = Field(default=3, gt=0, le=20)
     subjects: list[str] = Field(default_factory=list)
+    department_id: str | None = None
 
     @field_validator("subjects")
     @classmethod
@@ -208,6 +246,7 @@ class StudentGroupUpdate(StrictModel):
     size: int | None = Field(default=None, gt=0, le=1000)
     num_batches: int | None = Field(default=None, gt=0, le=20)
     subjects: list[str] | None = None
+    department_id: str | None = None
 
 
 class StudentGroupOut(StudentGroupBase):
@@ -251,6 +290,8 @@ class BacklogStudentOut(BacklogStudentBase):
 class JobCreate(StrictModel):
     timeout_seconds: int = Field(default=900, ge=120, le=3600)
     comfort_config: dict[str, int] | None = None
+    schedule_config: dict[str, Any] | None = None
+    target_department_id: str | None = None
 
 
 class JobOut(StrictModel):
@@ -266,6 +307,8 @@ class JobOut(StrictModel):
     warning_count: int = 0
     export_available: bool = False
     logs_excerpt: str | None = None
+    schedule_config: dict[str, Any] | None = None
+    target_department_id: str | None = None
 
 
 class DeleteResponse(StrictModel):

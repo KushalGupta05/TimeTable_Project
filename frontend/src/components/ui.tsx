@@ -233,67 +233,73 @@ export function SearchableMultiSelect({
   options,
   value,
   onChange,
-  placeholder = "Search...",
+  placeholder = "Search items...",
 }: {
   label: string;
-  options: string[];
+  options: Array<{ value: string; label: string }>;
   value: string[];
   onChange: (value: string[]) => void;
   placeholder?: string;
 }) {
-  const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
   const filtered = useMemo(
-    () => options.filter((option) => option.toLowerCase().includes(filter.toLowerCase())),
+    () =>
+      options.filter((option) =>
+        option.label.toLowerCase().includes(filter.toLowerCase()),
+      ),
     [filter, options],
   );
 
-  function toggleOption(option: string) {
-    if (value.includes(option)) {
-      onChange(value.filter((item) => item !== option));
+  function toggleOption(optionValue: string) {
+    if (value.includes(optionValue)) {
+      onChange(value.filter((item) => item !== optionValue));
       return;
     }
-    onChange([...value, option]);
+    onChange([...value, optionValue]);
   }
 
   return (
-    <div className="field">
-      <label>{label}</label>
-      <button type="button" className="multi-select-trigger" onClick={() => setOpen((current) => !current)}>
-        <span>{value.length ? `${value.length} selected` : "Select options"}</span>
-        <Icon name="filter" />
-      </button>
-      <div className="chip-row">
-        {value.map((item) => (
-          <span key={item} className="chip chip-selected">
-            {item}
-          </span>
-        ))}
+    <div className="field simple-list-select">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+        <label>{label}</label>
+        <span style={{ fontSize: "0.75rem", color: "var(--color-ink-500)" }}>
+          {value.length} selected
+        </span>
       </div>
-      {open ? (
-        <div className="multi-select-panel">
-          <div className="search-field">
-            <Icon name="search" />
-            <input
-              value={filter}
-              onChange={(event) => setFilter(event.target.value)}
-              placeholder={placeholder}
-            />
-          </div>
-          <div className="multi-select-options">
-            {filtered.map((option) => (
-              <label key={option} className="multi-option">
-                <input
-                  type="checkbox"
-                  checked={value.includes(option)}
-                  onChange={() => toggleOption(option)}
-                />
-                <span>{option}</span>
-              </label>
-            ))}
-          </div>
+
+      <div className="list-select-container">
+        <div className="search-field" style={{ marginBottom: "0.75rem" }}>
+          <Icon name="search" />
+          <input
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+            placeholder={placeholder}
+          />
         </div>
-      ) : null}
+
+        <div className="simple-options-list">
+          {filtered.length > 0 ? (
+            filtered.map((option) => {
+              const isSelected = value.includes(option.value);
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => toggleOption(option.value)}
+                  className={cls("list-option-item", isSelected && "list-option-item-selected")}
+                >
+                  <div className="option-checkbox">
+                    {isSelected && <Icon name="check" />}
+                  </div>
+                  <span>{option.label}</span>
+                </button>
+              );
+            })
+          ) : (
+            <div className="multi-select-empty">No matching items</div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

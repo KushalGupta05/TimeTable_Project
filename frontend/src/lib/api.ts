@@ -89,10 +89,15 @@ async function apiRequest(path: string, init: RequestInit, retry: boolean): Prom
     if (refreshed) {
       return apiRequest(path, init, false);
     }
-    clearSession();
+    clearSession("expired");
   }
 
   if (!response.ok) {
+    if (response.status === 401) {
+      // The old implementation surfaced the raw API message, which made an expired session look
+      // like a broken job route. Translate it once here so every screen gets the same recovery cue.
+      throw new ApiError(401, "Your sign-in session is missing or expired. Please sign in again.");
+    }
     throw await toApiError(response);
   }
 

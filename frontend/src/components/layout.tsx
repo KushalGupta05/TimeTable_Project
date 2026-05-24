@@ -9,6 +9,7 @@ import { cls } from "../lib/utils";
 const ADMIN_NAV_ITEMS = [
   { to: "/admin/dashboard", label: "Dashboard", icon: "dashboard" as const },
   { to: "/admin/sessions", label: "Sessions", icon: "calendar" as const },
+  { to: "/admin/departments", label: "Departments", icon: "dashboard" as const },
   { to: "/admin/subjects", label: "Subjects", icon: "book" as const },
   { to: "/admin/faculty", label: "Faculty", icon: "users" as const },
   { to: "/admin/rooms", label: "Rooms", icon: "room" as const },
@@ -56,6 +57,15 @@ function ShellLayout({
   useEffect(() => {
     setMobileOpen(false);
   }, [location.pathname]);
+
+  function handleSessionChange(sessionId: string) {
+    selectSession(sessionId);
+    // Job routes are session-scoped, so switching the academic session must drop any old job id
+    // instead of leaving the user on a stale progress/results URL from a different term.
+    if (location.pathname.startsWith("/admin/jobs/")) {
+      navigate("/admin/dashboard", { replace: true });
+    }
+  }
 
   return (
     <div className={cls("app-shell", theme === "teacher" && "app-shell-teacher", mobileOpen && "app-shell-mobile-open")}>
@@ -144,7 +154,7 @@ function ShellLayout({
               <Icon name="calendar" />
               <select
                 value={currentSessionId ?? ""}
-                onChange={(event) => selectSession(event.target.value)}
+                onChange={(event) => handleSessionChange(event.target.value)}
               >
                 {sessions.map((session) => (
                   <option key={session.id} value={session.id}>

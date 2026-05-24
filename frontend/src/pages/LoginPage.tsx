@@ -3,6 +3,7 @@ import { Navigate, useLocation, useNavigate } from "react-router-dom";
 
 import { useAuth } from "../auth";
 import { Button, Card, Icon } from "../components/ui";
+import { consumeSessionNotice } from "../lib/session";
 import { summarizeError } from "../lib/utils";
 
 export function LoginPage() {
@@ -14,6 +15,7 @@ export function LoginPage() {
   const [selectedRole, setSelectedRole] = useState<"admin" | "teacher">("admin");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice] = useState<string | null>(() => consumeSessionNotice());
 
   if (state === "authed") {
     return <Navigate to={user?.role === "FACULTY" ? "/teacher/dashboard" : "/admin/dashboard"} replace />;
@@ -118,6 +120,7 @@ export function LoginPage() {
           </div>
 
           <form className="login-form" onSubmit={handleSubmit}>
+            {notice ? <div className="inline-note">{notice}</div> : null}
             <div className="field">
               <label>Email address</label>
               <input value={email} onChange={(event) => setEmail(event.target.value)} type="email" />

@@ -31,6 +31,7 @@ class FakeGenerator:
         programs,
         backlog_students=None,
         comfort_config=None,
+        schedule_config=None,
         layer1_timeout=600,
         output_file="timetable.xlsx",
     ):

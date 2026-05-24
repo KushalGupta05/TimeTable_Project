@@ -12,8 +12,15 @@ export function saveStoredAcademicSessionId(sessionId: string | null): void {
     return;
   }
   if (!sessionId) {
-    window.localStorage.removeItem(STORAGE_KEY);
+    clearStoredAcademicSessionId();
     return;
   }
   window.localStorage.setItem(STORAGE_KEY, sessionId);
+}
+
+export function clearStoredAcademicSessionId(): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  window.localStorage.removeItem(STORAGE_KEY);
 }

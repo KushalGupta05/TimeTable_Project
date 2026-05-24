@@ -10,7 +10,10 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .config import Settings
 from .jobs import JobRunner, validate_snapshot_for_generation
+from .database import connect, row_to_dict
 from .repositories import (
+    ENTITY_SPECS,
+    _row_to_entity,
     build_engine_snapshot,
     bulk_upsert_entities,
     create_academic_session,
@@ -45,6 +48,9 @@ from .schemas import (
     BacklogStudentUpdate,
     BulkImportRequest,
     DeleteResponse,
+    DepartmentCreate,
+    DepartmentOut,
+    DepartmentUpdate,
     FacultyCreate,
     FacultyOut,
     FacultyUpdate,
@@ -73,7 +79,6 @@ from .security import (
     utc_now_dt,
     verify_password,
 )
-
 
 api_router = APIRouter(prefix="/api/v1")
 bearer = HTTPBearer(auto_error=False)
@@ -163,6 +168,8 @@ def refresh(payload: RefreshRequest, settings: Settings = Depends(get_settings))
     user = get_user(settings, token_payload["tenant_id"], token_payload["sub"])
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+    # Rotate the stored refresh token record before issuing a new pair so stale tokens
+    # cannot survive across browser sessions or academic-session switches.
     if not revoke_refresh_token(settings, token_digest):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token revoked")
     return _issue_token_pair(settings, user)
@@ -211,6 +218,56 @@ def update_session_route(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found") from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+
+@api_router.get("/departments", response_model=list[DepartmentOut])
+def list_departments_route(
+    user: dict[str, Any] = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> list[dict[str, Any]]:
+    spec = ENTITY_SPECS["departments"]
+    with connect(settings) as conn:
+        rows = conn.execute(
+            f"SELECT * FROM {spec['table']} WHERE tenant_id = ? ORDER BY {spec['order']}",
+            (user["tenant_id"],),
+        ).fetchall()
+    return [_row_to_entity("departments", row) for row in rows if row is not None]
+
+
+@api_router.post("/departments", response_model=DepartmentOut, status_code=status.HTTP_201_CREATED)
+def create_department_route(
+    payload: DepartmentCreate,
+    user: dict[str, Any] = Depends(require_admin),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    return create_entity(settings, user["tenant_id"], "GLOBAL", "departments", payload.model_dump())
+
+
+@api_router.put("/departments/{entity_id}", response_model=DepartmentOut)
+def update_department_route(
+    entity_id: str,
+    payload: DepartmentUpdate,
+    user: dict[str, Any] = Depends(require_admin),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    return update_entity(
+        settings,
+        user["tenant_id"],
+        "GLOBAL",
+        "departments",
+        entity_id,
+        payload.model_dump(exclude_unset=True),
+    )
+
+
+@api_router.delete("/departments/{entity_id}", response_model=DeleteResponse)
+def delete_department_route(
+    entity_id: str,
+    user: dict[str, Any] = Depends(require_admin),
+    settings: Settings = Depends(get_settings),
+) -> DeleteResponse:
+    delete_entity(settings, user["tenant_id"], "GLOBAL", "departments", entity_id)
+    return DeleteResponse(deleted=entity_id)
 
 
 @api_router.get("/subjects", response_model=list[SubjectOut])
@@ -547,7 +604,12 @@ def create_job_route(
     settings: Settings = Depends(get_settings),
     runner: JobRunner = Depends(get_runner),
 ) -> JobOut:
-    inputs = build_engine_snapshot(settings, user["tenant_id"], session["id"])
+    inputs = build_engine_snapshot(
+        settings,
+        user["tenant_id"],
+        session["id"],
+        target_department_id=payload.target_department_id,
+    )
     validation_errors = validate_snapshot_for_generation(inputs)
     if validation_errors:
         raise HTTPException(status_code=422, detail=validation_errors)
@@ -560,6 +622,7 @@ def create_job_route(
             "timeout_seconds": payload.timeout_seconds,
             "comfort_config": payload.comfort_config,
         },
+        target_department_id=payload.target_department_id,
     )
     runner.enqueue(job["id"])
     return _job_out(job)
@@ -568,11 +631,19 @@ def create_job_route(
 @api_router.get("/jobs", response_model=list[JobOut])
 def list_jobs_route(
     limit: int = Query(default=10, ge=1, le=100),
+    department_id: str | None = Query(default=None),
     session: dict[str, Any] = Depends(get_current_session),
     user: dict[str, Any] = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> list[JobOut]:
-    return [_job_out(job) for job in list_jobs(settings, user["tenant_id"], session["id"], limit=limit)]
+    jobs = list_jobs(
+        settings,
+        user["tenant_id"],
+        session["id"],
+        limit=limit,
+        department_id=department_id,
+    )
+    return [_job_out(job) for job in jobs]
 
 
 @api_router.get("/jobs/{job_id}", response_model=JobOut)
@@ -612,6 +683,37 @@ def get_analytics_route(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Analytics are not ready")
     return job["analytics"]
 
+
+@api_router.get("/jobs/{job_id}/logs")
+def get_job_logs_route(
+    job_id: str,
+    user: dict[str, Any] = Depends(require_admin),
+    session: dict[str, Any] = Depends(get_current_session),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, str]:
+    job = _get_job_or_404(settings, user["tenant_id"], session["id"], job_id)
+    
+    # Try reading from file first
+    from .database import ensure_output_root
+    log_path = ensure_output_root(settings) / job_id / "solver.log"
+    if log_path.exists():
+        try:
+            with open(log_path, "r", encoding="utf-8") as f:
+                # Read last ~10000 characters
+                f.seek(0, 2) # go to end
+                file_size = f.tell()
+                f.seek(max(file_size - 10000, 0))
+                logs = f.read()
+                return {"logs": logs}
+        except Exception:
+            pass # fallback to db
+
+    # Fallback to database logs_excerpt if file not found (e.g. older jobs)
+    job_full = get_job(settings, user["tenant_id"], job_id, session["id"])
+    if job_full and job_full.get("logs"):
+        return {"logs": job_full["logs"][-10000:]}
+    
+    return {"logs": "Waiting for solver output..."}
 
 @api_router.get("/jobs/{job_id}/export")
 def export_job_route(
@@ -774,6 +876,7 @@ def _get_job_or_404(
 def _job_out(job: dict[str, Any]) -> JobOut:
     logs = job.get("logs")
     output_path = Path(job["output_xlsx_path"]) if job.get("output_xlsx_path") else None
+    config = job.get("config_snapshot") or {}
     return JobOut(
         id=job["id"],
         tenant_id=job["tenant_id"],
@@ -787,6 +890,8 @@ def _job_out(job: dict[str, Any]) -> JobOut:
         warning_count=len(job.get("warnings") or []),
         export_available=bool(output_path and output_path.exists()),
         logs_excerpt=logs[-4000:] if logs else None,
+        schedule_config=config.get("schedule_config"),
+        target_department_id=job.get("target_department_id"),
     )
 
 
@@ -799,10 +904,18 @@ def _normalize_import_rows(kind: str, rows: list[dict[str, Any]]) -> list[dict[s
             item = dict(row)
             if isinstance(item.get("qualified_subjects"), str):
                 item["qualified_subjects"] = _split_csv(item["qualified_subjects"])
+            if isinstance(item.get("departments"), str):
+                item["departments"] = _split_csv(item["departments"])
             normalized.append(FacultyCreate.model_validate(item).model_dump())
         return normalized
     if kind == "rooms":
-        return [RoomCreate.model_validate(row).model_dump() for row in rows]
+        normalized = []
+        for row in rows:
+            item = dict(row)
+            if isinstance(item.get("departments"), str):
+                item["departments"] = _split_csv(item["departments"])
+            normalized.append(RoomCreate.model_validate(item).model_dump())
+        return normalized
     if kind == "student_groups":
         normalized = []
         for row in rows:
@@ -831,12 +944,13 @@ def _sync_faculty_user(settings: Settings, tenant_id: str, faculty: dict[str, An
     email = (faculty.get("email") or "").strip().lower()
     if not email:
         return
+    password = faculty.get("password") or "demopassword"
     upsert_user(
         settings,
         user_id=f"faculty-user-{email}",
         tenant_id=tenant_id,
         email=email,
-        password_hash=hash_password(settings.demo_teacher_password),
+        password_hash=hash_password(password),
         role="FACULTY",
         full_name=faculty["name"],
     )

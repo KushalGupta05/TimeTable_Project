@@ -10,7 +10,7 @@ import {
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 
 import { apiJson, loginRequest } from "./lib/api";
-import { clearSession, loadSession } from "./lib/session";
+import { clearSession, loadSession, subscribeSession } from "./lib/session";
 import type { User } from "./types";
 
 type AuthState = "loading" | "guest" | "authed";
@@ -35,11 +35,13 @@ export function AuthProvider({ children }: PropsWithChildren) {
       setUser(nextUser);
       setState("authed");
       return nextUser;
-    } catch {
-      clearSession();
+    } catch (error) {
+      if (loadSession()) {
+        clearSession("invalid");
+      }
       setUser(null);
       setState("guest");
-      throw new Error("Authentication required");
+      throw error instanceof Error ? error : new Error("Authentication required");
     }
   }, []);
 
@@ -51,13 +53,26 @@ export function AuthProvider({ children }: PropsWithChildren) {
     void refreshUser();
   }, [refreshUser]);
 
+  useEffect(
+    () =>
+      subscribeSession((session) => {
+        if (!session) {
+          setUser(null);
+          setState("guest");
+          return;
+        }
+        void refreshUser();
+      }),
+    [refreshUser],
+  );
+
   const login = useCallback(async (email: string, password: string) => {
     await loginRequest(email, password);
     return await refreshUser();
   }, [refreshUser]);
 
   const logout = useCallback(() => {
-    clearSession();
+    clearSession("manual");
     setUser(null);
     setState("guest");
   }, []);

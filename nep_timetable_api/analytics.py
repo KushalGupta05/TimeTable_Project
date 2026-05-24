@@ -68,10 +68,10 @@ def _faculty_utilization(solution: list[dict[str, Any]], faculty: list[dict[str,
         internship = int(member.get("reserved_internship_hours", 1))
         project = int(member.get("reserved_project_hours", 1))
         reserved = internship + project
+        total_load = teaching_hours + reserved
         raw_max = int(member.get("raw_max_hours", FACULTY_TYPE_LIMITS.get(member["type"], 20)))
-        teaching_capacity = max(raw_max - reserved, 0)
-        total_working = teaching_hours + reserved
-        utilization = (total_working / raw_max * 100) if raw_max else 0
+        total_capacity = raw_max + reserved
+        utilization = (total_load / total_capacity * 100) if total_capacity else 0
         rows.append(
             {
                 "faculty": member["name"],
@@ -80,9 +80,9 @@ def _faculty_utilization(solution: list[dict[str, Any]], faculty: list[dict[str,
                 "lab_hours": lab_hours,
                 "teaching_hours": teaching_hours,
                 "reserved_hours": reserved,
-                "total_working_hours": total_working,
+                "total_working_hours": total_load,
                 "raw_max_hours": raw_max,
-                "teaching_capacity": teaching_capacity,
+                "teaching_capacity": total_capacity,
                 "utilization_percent": round(utilization, 1),
                 "status": _utilization_status(utilization),
             }
