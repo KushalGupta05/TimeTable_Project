@@ -28,19 +28,53 @@ export function buildGrid(entries: TimetableEntry[]): GridCell[][] {
     return a.start_slot - b.start_slot;
   });
 
-  for (const entry of sorted) {
-    const cell = matrix[entry.start_slot][entry.day];
-    if (!cell.entries) {
-      matrix[entry.start_slot][entry.day] = {
-        entries: [entry],
-        rowSpan: entry.duration,
-      };
-    } else {
-      cell.entries.push(entry);
+  for (let day = 0; day < DAYS.length; day += 1) {
+    const dayEntries = sorted.filter((e) => e.day === day);
+
+    let currentCluster: TimetableEntry[] = [];
+    let clusterStart = -1;
+    let clusterEnd = -1;
+
+    for (const entry of dayEntries) {
+      if (clusterStart === -1) {
+        currentCluster = [entry];
+        clusterStart = entry.start_slot;
+        clusterEnd = entry.end_slot;
+      } else {
+        if (entry.start_slot < clusterEnd) {
+          // Overlaps with current cluster
+          currentCluster.push(entry);
+          clusterEnd = Math.max(clusterEnd, entry.end_slot);
+        } else {
+          // Finalize previous cluster
+          matrix[clusterStart][day] = {
+            entries: currentCluster,
+            rowSpan: clusterEnd - clusterStart,
+          };
+          for (let slot = clusterStart + 1; slot < clusterEnd; slot += 1) {
+            if (slot !== 3) {
+              matrix[slot][day] = { skip: true };
+            }
+          }
+
+          // Start new cluster
+          currentCluster = [entry];
+          clusterStart = entry.start_slot;
+          clusterEnd = entry.end_slot;
+        }
+      }
     }
 
-    for (let slot = entry.start_slot + 1; slot < entry.end_slot; slot += 1) {
-      matrix[slot][entry.day] = { skip: true };
+    if (clusterStart !== -1) {
+      matrix[clusterStart][day] = {
+        entries: currentCluster,
+        rowSpan: clusterEnd - clusterStart,
+      };
+      for (let slot = clusterStart + 1; slot < clusterEnd; slot += 1) {
+        if (slot !== 3) {
+          matrix[slot][day] = { skip: true };
+        }
+      }
     }
   }
 
@@ -53,7 +87,16 @@ export function sectionEntries(
   batchMode: "full" | "batch-1" | "batch-2" | "batch-3",
 ): TimetableEntry[] {
   return entries.filter((entry) => {
-    if (entry.group !== group) {
+    // Primary match: exact group name
+    let groupMatches = entry.group === group;
+
+    // Secondary match: check if this group is in the entry's `groups` array
+    // This handles shared OE sessions where groups=["IT 2-A","IT 2-B","IT 2-C"]
+    if (!groupMatches && entry.groups) {
+      groupMatches = entry.groups.includes(group);
+    }
+
+    if (!groupMatches) {
       return false;
     }
     if (batchMode === "full") {
@@ -73,7 +116,9 @@ export function roomEntries(entries: TimetableEntry[], room: string): TimetableE
 }
 
 export function groupsFromEntries(entries: TimetableEntry[]): string[] {
-  return Array.from(new Set(entries.map((entry) => entry.group))).sort();
+  return Array.from(new Set(entries.map((entry) => entry.group)))
+    .filter((g) => !g.includes("_OE"))  // Exclude synthetic OE placeholder groups
+    .sort();
 }
 
 export function facultyFromEntries(entries: TimetableEntry[]): string[] {

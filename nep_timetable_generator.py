@@ -31,9 +31,9 @@ from ortools.sat.python import cp_model
 
 
 FACULTY_TYPE_LIMITS = {
-    "Professor": 11,
+    "Professor": 9,
     "Associate Professor": 14,
-    "Assistant Professor": 20,
+    "Assistant Professor": 18,
     "Guest Faculty": 16,
 }
 
@@ -182,22 +182,21 @@ class Layer1HardConstraintSolver:
                     is_shared_oe = (year == 2 and ("Open Elective" in subject_name or "OE" in course_type))
                     
                     if is_shared_oe:
-                        # Key: (Subject Name, Lecture Index, Year)
-                        key = (subject_name, lecture_index + 1, "Year 2")
-                        if key in shared_theory_sessions:
-                            # Add this group to the existing shared session
-                            shared_theory_sessions[key]["groups"].append(group["name"])
-                            # Do NOT increase total size for room capacity check, as students 
-                            # are distributed across multiple departments for OE
-                            # shared_theory_sessions[key]["group_size"] += group["size"] 
-                            continue
+                        # Consolidate all groups of the same year into ONE shared session
+                        oe_key = (subject_name, lecture_index, f"Year {year}")
+                        if oe_key in shared_theory_sessions:
+                            # Session already created by another group — just add this group
+                            existing = shared_theory_sessions[oe_key]
+                            if group["name"] not in existing["groups"]:
+                                existing["groups"].append(group["name"])
+                                existing["group_size"] += group["size"]
                         else:
-                            # Create new shared session
+                            # First group to create this OE session
                             sess = {
                                 "id": session_id,
                                 "subject": subject_name,
                                 "lecture_index": lecture_index + 1,
-                                "group": "Year 2 OE", # Placeholder name
+                                "group": f"Year {year}_OE",
                                 "groups": [group["name"]],
                                 "batch": None,
                                 "batch_num": None,
@@ -209,9 +208,11 @@ class Layer1HardConstraintSolver:
                                 "program": group.get("program", "FYUP"),
                                 "is_shared_oe": True,
                             }
-                            shared_theory_sessions[key] = sess
+                            shared_theory_sessions[oe_key] = sess
                             self.class_sessions.append(sess)
                             session_id += 1
+                        continue
+
                     else:
                         # Regular Theory Session
                         self.class_sessions.append(
@@ -290,6 +291,7 @@ class Layer1HardConstraintSolver:
         self._add_faculty_workload_constraints()
         self._add_no_clash_intervals()
         self._add_theory_anchor_constraints()
+        self._enforce_lab_position_constraints()
         self._enforce_parallel_labs()
         self._add_theory_spread_and_teacher_stability()
         self._add_backlog_constraints()
@@ -533,10 +535,15 @@ class Layer1HardConstraintSolver:
                 spread = self.model.NewIntVar(0, 200, "load_spread")
                 self.model.Add(spread == max_load - min_load)
                 
-                terms.append(spread * 2000) # Massive penalty for unfair workloads
+                terms.append(spread * 50) # Reduced penalty for unfair workloads
 
         # Prioritize 4-day week for 2nd and 4th years (Weight: 2000)
         self._add_compression_penalties(terms)
+
+        # Lab Position Penalty: prefer labs at start or end of day (Weight: 3000)
+        if hasattr(self, 'lab_position_penalty_terms'):
+            for term in self.lab_position_penalty_terms:
+                terms.append(term * 3000)
 
         self.model.Minimize(sum(terms) if terms else 0)
         print("   Optimization objective set")
@@ -585,6 +592,11 @@ class Layer1HardConstraintSolver:
                 # it is INVALID.
                 if start_slot <= self.lunch_slot < start_slot + duration:
                     self.model.Add(self.variables[sid]["slot"] != start_slot)
+                    
+            # Fallback hard constraint to be absolutely sure:
+            # We enforce that the assigned slot + offset never equals lunch_slot
+            for offset in range(duration):
+                self.model.Add(self.variables[sid]["slot"] + offset != self.lunch_slot)
     def _add_room_constraints(self) -> None:
         target_dept = getattr(self, "target_department_id", None)
         
@@ -593,9 +605,11 @@ class Layer1HardConstraintSolver:
             allowed: list[int] = []
 
             if session["type"] == "Theory":
+                is_oe = session.get("is_shared_oe", False)
                 # ALL Theory rooms that fit the group size are technically allowed
                 for rid, room in enumerate(self.rooms):
-                    if room["type"] in ("Theory", "Both") and room["capacity"] >= session["group_size"]:
+                    capacity_ok = is_oe or room["capacity"] >= session["group_size"]
+                    if room["type"] in ("Theory", "Both") and capacity_ok:
                         room_depts = room.get("departments", [])
                         if not target_dept or not room_depts or target_dept in room_depts:
                             allowed.append(rid)
@@ -709,7 +723,8 @@ class Layer1HardConstraintSolver:
 
             load_var = self.model.NewIntVar(0, sum(s["workload"] for s in self.class_sessions), f"load_{fid}")
             self.model.Add(load_var == sum(contributions))
-            # self.model.Add(load_var <= effective_max) # Removed hard limit
+            if self.use_hard_faculty_limits:
+                self.model.Add(load_var <= effective_max)  # Enforce strict limit only when hard mode
             self.faculty_load_vars[fid] = load_var
 
     def _add_no_clash_intervals(self) -> None:
@@ -933,6 +948,29 @@ class Layer1HardConstraintSolver:
                     self.model.Add(self.variables[lab_sid]["faculty"] == self.variables[theory_sid]["faculty"]).OnlyEnforceIf(same_teacher)
                     self.model.Add(self.variables[lab_sid]["faculty"] != self.variables[theory_sid]["faculty"]).OnlyEnforceIf(same_teacher.Not())
                     self.teacher_stability_terms.append(same_teacher)
+
+    def _enforce_lab_position_constraints(self) -> None:
+        """Soft preference: Labs should be at the beginning (slot 0) or end of the day.
+        A high penalty is added to the objective for labs not at these positions.
+        """
+        self.lab_position_penalty_terms = []
+        for session in self.class_sessions:
+            if session["type"] == "Lab":
+                sid = session["id"]
+                slot_var = self.variables[sid]["slot"]
+                last_slot = self.slots_per_day - session["duration"]
+                at_start = self.model.NewBoolVar(f"lab_start_{sid}")
+                at_end = self.model.NewBoolVar(f"lab_end_{sid}")
+                self.model.Add(slot_var == 0).OnlyEnforceIf(at_start)
+                self.model.Add(slot_var != 0).OnlyEnforceIf(at_start.Not())
+                self.model.Add(slot_var == last_slot).OnlyEnforceIf(at_end)
+                self.model.Add(slot_var != last_slot).OnlyEnforceIf(at_end.Not())
+                # Penalty if lab is NOT at start or end
+                not_at_edge = self.model.NewBoolVar(f"lab_not_edge_{sid}")
+                self.model.AddBoolOr([at_start, at_end, not_at_edge])
+                self.model.AddBoolAnd([at_start.Not(), at_end.Not()]).OnlyEnforceIf(not_at_edge)
+                self.model.AddBoolOr([at_start, at_end]).OnlyEnforceIf(not_at_edge.Not())
+                self.lab_position_penalty_terms.append(not_at_edge)
 
     def _add_backlog_constraints(self) -> None:
         if not self.backlog_students:
@@ -1235,8 +1273,12 @@ class Layer1HardConstraintSolver:
                     self.model.AddBoolOr(reverse_or)
                     terms.append(isolated * cfg["isolated_class_weight"])
 
+        # Gap Variance Penalty (Fairness across cohorts)
+        group_gap_vars = []
+        
         # FIX 1: Merged Group View Gap and Span Penalty
         for group in self.student_groups:
+            group_gap_vars.append([])
             group_name = group["name"]
             group_sessions = [s for s in self.class_sessions if group_name in s.get("groups", [s["group"]])]
             
@@ -1248,6 +1290,7 @@ class Layer1HardConstraintSolver:
                 }
 
                 # 1. Merged View Gap Penalty
+                group_gaps_this_day = []
                 for slot in self.teaching_slots:
                     before_slots = [s for s in self.teaching_slots if s < slot]
                     after_slots = [s for s in self.teaching_slots if s > slot]
@@ -1261,7 +1304,11 @@ class Layer1HardConstraintSolver:
                         gap = self.model.NewBoolVar(f"grp_gap_{group_name.replace(' ', '_')}_{day}_{slot}")
                         self.model.AddBoolAnd([before, after, grp_occupied[slot].Not()]).OnlyEnforceIf(gap)
                         self.model.AddBoolOr([before.Not(), after.Not(), grp_occupied[slot], gap])
-                        terms.append(gap * cfg.get("student_gap_weight", 500) * 2) # Balanced penalty for group scattering
+                        terms.append(gap * cfg.get("student_gap_weight", 500) * 20) # MASSIVE penalty for group scattering
+                        group_gaps_this_day.append(gap)
+                
+                if group_gaps_this_day:
+                    group_gap_vars[-1].extend(group_gaps_this_day)
                 
                 # 2. Merged View Span Penalty (Penalty if span > 4 slots)
                 for s1 in self.teaching_slots:
@@ -1270,7 +1317,7 @@ class Layer1HardConstraintSolver:
                             span_violation = self.model.NewBoolVar(f"span_v_{group_name.replace(' ', '_')}_{day}_{s1}_{s2}")
                             self.model.AddBoolAnd([grp_occupied[s1], grp_occupied[s2]]).OnlyEnforceIf(span_violation)
                             self.model.AddBoolOr([grp_occupied[s1].Not(), grp_occupied[s2].Not(), span_violation])
-                            terms.append(span_violation * cfg.get("student_gap_weight", 500) * 2) # Balanced penalty for long group days
+                            terms.append(span_violation * cfg.get("student_gap_weight", 500) * 30) # MASSIVE penalty for long group days
 
                 # CONSTRAINT 3: WASTED DAY ELIMINATION
                 # A day with only 1 batch lab (2 slots) and 0 theory is a wasted day.
@@ -1314,6 +1361,21 @@ class Layer1HardConstraintSolver:
                 self.model.AddBoolOr([th_zero.Not(), lab_one_batch.Not(), is_wasted])
 
                 terms.append(is_wasted * cfg.get("wasted_day_weight", 800))
+                
+        # FAIRNESS: Penalize the maximum number of gaps any single group experiences
+        if group_gap_vars:
+            total_gaps_per_group = []
+            for i, gap_list in enumerate(group_gap_vars):
+                if not gap_list:
+                    continue
+                total_gap = self.model.NewIntVar(0, 100, f"total_gap_{i}")
+                self.model.Add(total_gap == sum(gap_list))
+                total_gaps_per_group.append(total_gap)
+                
+            if total_gaps_per_group:
+                max_group_gap = self.model.NewIntVar(0, 100, "max_group_gap")
+                self.model.AddMaxEquality(max_group_gap, total_gaps_per_group)
+                terms.append(max_group_gap * 15000) # Heavy penalty on the MAXIMUM gaps any single cohort has to endure
 
     def _add_compression_penalties(self, terms: list[Any]) -> None:
         """Encourage finishing the week in 4 days for specific years."""
@@ -1513,7 +1575,13 @@ class Layer1HardConstraintSolver:
                     gap = self.model.NewBoolVar(f"fac_gap_{fid}_{day}_{slot}")
                     self.model.AddBoolAnd([before, after, occupied[slot].Not()]).OnlyEnforceIf(gap)
                     self.model.AddBoolOr([before.Not(), after.Not(), occupied[slot], gap])
-                    terms.append(gap * cfg["faculty_gap_weight"])
+                    terms.append(gap * cfg["faculty_gap_weight"] * 20) # Massively penalize gaps for faculty too
+
+                # HARD CONSTRAINT: Max 3 consecutive hours for faculty
+                for start_slot in range(self.slots_per_day - 3):
+                    # Only check if all 4 slots are teaching slots (no lunch break in between)
+                    if all(s in self.teaching_slots for s in range(start_slot, start_slot + 4)):
+                        self.model.Add(sum(occupied[s] for s in range(start_slot, start_slot + 4)) <= 3)
 
     def _build_student_cohorts(self) -> dict[str, list[dict[str, Any]]]:
         cohorts: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -1685,6 +1753,62 @@ class Layer1HardConstraintSolver:
                 }
             )
 
+        # Flexible Sports Filler
+        solution = self._inject_sports_filler(solution)
+        return solution
+    
+    def _inject_sports_filler(self, solution: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        from collections import defaultdict
+        # Group by (batch, day) to find gaps
+        batch_day_schedule = defaultdict(list)
+        for entry in solution:
+            if entry["batch"] != "N/A":
+                batch_day_schedule[(entry["batch"], entry["day"])].append(entry)
+                
+        # To avoid adding sports every day, limit to 2 per week per batch
+        sports_count = defaultdict(int)
+        
+        for (batch, day), entries in batch_day_schedule.items():
+            if sports_count[batch] >= 2:
+                continue
+                
+            entries.sort(key=lambda x: x["start_slot"])
+            # Find a 1-hour gap
+            for i in range(len(entries) - 1):
+                gap = entries[i+1]["start_slot"] - entries[i]["end_slot"]
+                if gap == 1:
+                    # Gap found! Inject sports
+                    gap_slot = entries[i]["end_slot"]
+                    if gap_slot == self.lunch_slot:
+                        continue # Don't replace lunch
+                        
+                    solution.append({
+                        "session_id": f"sports_{batch}_{day}_{gap_slot}",
+                        "subject": "Sports / Library (Institutional)",
+                        "type": "Theory",
+                        "course_type": "Extra",
+                        "group": entries[0]["group"],
+                        "groups": [entries[0]["group"]],
+                        "batch": batch,
+                        "batch_num": entries[0].get("batch_num"),
+                        "program": entries[0].get("program", "FYUP"),
+                        "day": day,
+                        "day_name": self.days[day],
+                        "start_slot": gap_slot,
+                        "end_slot": gap_slot + 1,
+                        "time": self.time_labels[gap_slot],
+                        "duration": 1,
+                        "workload": 0,
+                        "room_id": -1,
+                        "room": "Playground / Library",
+                        "room_type": "Both",
+                        "faculty_id": -1,
+                        "faculty": "Institutional",
+                        "faculty_type": "Staff",
+                    })
+                    sports_count[batch] += 1
+                    break # Only 1 sports session per day max
+                    
         return solution
 
 
@@ -2372,8 +2496,9 @@ class Layer3ReportGenerator:
             reserved = int(fac.get("reserved_hours", 2))
             raw_max = int(fac.get("raw_max_hours", FACULTY_TYPE_LIMITS.get(fac["type"], 20)))
             total = teaching + reserved
-            utilization = (total / raw_max * 100) if raw_max else 0
-            print(f"   {fac['name']}: teaching {teaching}, reserved {reserved}, total {total}/{raw_max} ({utilization:.1f}%)")
+            total_max = raw_max + reserved
+            utilization = (total / total_max * 100) if total_max else 0
+            print(f"   {fac['name']}: teaching {teaching}/{raw_max}, reserved {reserved}, total {total}/{total_max} ({utilization:.1f}%)")
 
         total_slots = len(self.days) * len(self.teaching_slots)
         print("\nRoom utilization:")

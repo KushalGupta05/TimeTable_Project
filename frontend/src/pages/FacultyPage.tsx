@@ -41,6 +41,7 @@ export function FacultyPage() {
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Faculty | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [deleting, setDeleting] = useState<Faculty | null>(null);
   const form = useForm<FacultyFormValues>({ defaultValues });
 
   useEffect(() => {
@@ -92,13 +93,14 @@ export function FacultyPage() {
     },
   });
 
-  async function removeFaculty(member: Faculty) {
-    if (!window.confirm(`Delete ${member.name}?`)) {
-      return;
+  const deleteMutation = useMutation({
+    mutationFn: async (member: Faculty) =>
+      apiJson(`/faculty/${member.id}`, { method: "DELETE" }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["faculty"] });
+      setDeleting(null);
     }
-    await apiJson(`/faculty/${member.id}`, { method: "DELETE" });
-    await queryClient.invalidateQueries({ queryKey: ["faculty"] });
-  }
+  });
 
   return (
     <div className="page-stack">
@@ -128,55 +130,85 @@ export function FacultyPage() {
           <Badge tone="info">{filtered.length} records</Badge>
         </div>
         <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Designation</th>
-                <th>Departments</th>
-                <th>Email</th>
-                <th>Qualified Subjects</th>
-                <th>Weekly Cap</th>
-                <th>Latest Util%</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((member) => (
-                <tr key={member.id}>
-                  <td>{member.name}</td>
-                  <td>{member.designation}</td>
-                  <td>
-                    <div style={{ display: "flex", gap: "0.25rem", flexWrap: "wrap" }}>
-                      {(member.departments ?? []).length > 0 ? (
-                        member.departments.map((id) => (
-                          <Badge key={id} tone="neutral">
-                            {departments?.find((d) => d.id === id)?.code ?? id}
-                          </Badge>
-                        ))
-                      ) : (
-                        <Badge tone="neutral">GLOBAL</Badge>
-                      )}
-                    </div>
-                  </td>
-                  <td>{member.email ?? "-"}</td>
-                  <td className="table-list-cell">{member.qualified_subjects.join(", ")}</td>
-                  <td>{member.max_hours ?? "-"}</td>
-                  <td>{utilizationMap.get(member.name)?.toFixed(1) ?? "-"}</td>
-                  <td className="row-actions">
-                    <Button tone="ghost" icon={<Icon name="settings" />} onClick={() => { setEditing(member); setDrawerOpen(true); }}>
-                      Edit
-                    </Button>
-                    <Button tone="ghost" icon={<Icon name="close" />} onClick={() => void removeFaculty(member)}>
-                      Delete
-                    </Button>
-                  </td>
+          {facultyQuery.data?.length === 0 && !facultyQuery.isLoading ? (
+            <div style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>
+              <Icon name="users" />
+              <h3 style={{ margin: '1rem 0 0.5rem', color: '#0f172a' }}>No faculty added yet</h3>
+              <p style={{ marginBottom: '1.5rem' }}>Get started by manually adding faculty or importing from Excel.</p>
+              <Button icon={<Icon name="plus" />} onClick={() => { setEditing(null); setDrawerOpen(true); }}>
+                Add Faculty
+              </Button>
+            </div>
+          ) : (
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Designation</th>
+                  <th>Departments</th>
+                  <th>Email</th>
+                  <th>Qualified Subjects</th>
+                  <th>Weekly Cap</th>
+                  <th>Latest Util%</th>
+                  <th />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {filtered.map((member) => (
+                  <tr key={member.id}>
+                    <td>{member.name}</td>
+                    <td>{member.designation}</td>
+                    <td>
+                      <div style={{ display: "flex", gap: "0.25rem", flexWrap: "wrap" }}>
+                        {(member.departments ?? []).length > 0 ? (
+                          member.departments.map((id) => (
+                            <Badge key={id} tone="neutral">
+                              {departments?.find((d) => d.id === id)?.code ?? id}
+                            </Badge>
+                          ))
+                        ) : (
+                          <Badge tone="neutral">GLOBAL</Badge>
+                        )}
+                      </div>
+                    </td>
+                    <td>{member.email ?? "-"}</td>
+                    <td className="table-list-cell">{member.qualified_subjects.join(", ")}</td>
+                    <td>{member.max_hours ?? "-"}</td>
+                    <td>{utilizationMap.get(member.name)?.toFixed(1) ?? "-"}</td>
+                    <td className="row-actions">
+                      <Button tone="ghost" icon={<Icon name="settings" />} onClick={() => { setEditing(member); setDrawerOpen(true); }}>
+                        Edit
+                      </Button>
+                      <Button tone="ghost" icon={<Icon name="close" />} onClick={() => setDeleting(member)}>
+                        Delete
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
       </Card>
+
+      {/* Delete Confirmation Modal */}
+      {deleting && (
+        <div style={{
+          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 1000,
+          display: 'flex', alignItems: 'center', justifyContent: 'center'
+        }}>
+          <div style={{ background: 'white', padding: '24px', borderRadius: '8px', maxWidth: '400px', boxShadow: '0 4px 6px rgba(0,0,0,0.1)' }}>
+            <h3 style={{ marginTop: 0 }}>Delete Faculty</h3>
+            <p>Are you sure you want to delete <strong>{deleting.name}</strong>?</p>
+            <p className="muted">This cannot be undone.</p>
+            <div style={{ marginTop: '20px', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <Button tone="secondary" onClick={() => setDeleting(null)}>Cancel</Button>
+              <Button tone="danger" onClick={() => deleteMutation.mutate(deleting)}>Delete</Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <Drawer
         open={drawerOpen}

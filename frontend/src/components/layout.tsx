@@ -15,6 +15,7 @@ const ADMIN_NAV_ITEMS = [
   { to: "/admin/rooms", label: "Rooms", icon: "room" as const },
   { to: "/admin/groups", label: "Groups", icon: "groups" as const },
   { to: "/admin/backlog", label: "Backlogs", icon: "backlog" as const },
+  { to: "/admin/history", label: "History", icon: "results" as const },
   { to: "/admin/generate", label: "Generate", icon: "spark" as const },
 ];
 
@@ -57,6 +58,21 @@ function ShellLayout({
   useEffect(() => {
     setMobileOpen(false);
   }, [location.pathname]);
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.ctrlKey && e.key === 'g') {
+        e.preventDefault();
+        navigate('/admin/generate');
+      }
+      if (e.ctrlKey && e.key === '/') {
+        e.preventDefault();
+        alert('Help: Use Ctrl+G to quickly navigate to the Timetable Generation page.');
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [navigate]);
 
   function handleSessionChange(sessionId: string) {
     selectSession(sessionId);

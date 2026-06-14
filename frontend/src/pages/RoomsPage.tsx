@@ -37,6 +37,7 @@ export function RoomsPage() {
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Room | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [deleting, setDeleting] = useState<Room | null>(null);
   const form = useForm<RoomFormValues>({ defaultValues });
 
   useEffect(() => {
@@ -83,13 +84,14 @@ export function RoomsPage() {
     },
   });
 
-  async function removeRoom(room: Room) {
-    if (!window.confirm(`Delete ${room.name}?`)) {
-      return;
+  const deleteMutation = useMutation({
+    mutationFn: async (room: Room) =>
+      apiJson(`/rooms/${room.id}`, { method: "DELETE" }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["rooms"] });
+      setDeleting(null);
     }
-    await apiJson(`/rooms/${room.id}`, { method: "DELETE" });
-    await queryClient.invalidateQueries({ queryKey: ["rooms"] });
-  }
+  });
 
   return (
     <div className="page-stack">
@@ -119,53 +121,83 @@ export function RoomsPage() {
           <Badge tone="info">{filtered.length} rooms</Badge>
         </div>
         <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Room Code</th>
-                <th>Type</th>
-                <th>Departments</th>
-                <th>Capacity</th>
-                <th>Building</th>
-                <th>Latest Util%</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((room) => (
-                <tr key={room.id}>
-                  <td>{room.name}</td>
-                  <td><Badge tone={room.room_type === "Lab" ? "success" : room.room_type === "Both" ? "warning" : "info"}>{room.room_type}</Badge></td>
-                  <td>
-                    <div style={{ display: "flex", gap: "0.25rem", flexWrap: "wrap" }}>
-                      {(room.departments ?? []).length > 0 ? (
-                        room.departments.map((id) => (
-                          <Badge key={id} tone="neutral">
-                            {departments?.find((d) => d.id === id)?.code ?? id}
-                          </Badge>
-                        ))
-                      ) : (
-                        <Badge tone="neutral">GLOBAL</Badge>
-                      )}
-                    </div>
-                  </td>
-                  <td>{room.capacity}</td>
-                  <td>{room.building ?? "-"}</td>
-                  <td>{utilizationMap.get(room.name)?.toFixed(1) ?? "-"}</td>
-                  <td className="row-actions">
-                    <Button tone="ghost" icon={<Icon name="settings" />} onClick={() => { setEditing(room); setDrawerOpen(true); }}>
-                      Edit
-                    </Button>
-                    <Button tone="ghost" icon={<Icon name="close" />} onClick={() => void removeRoom(room)}>
-                      Delete
-                    </Button>
-                  </td>
+          {roomsQuery.data?.length === 0 && !roomsQuery.isLoading ? (
+            <div style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>
+              <Icon name="room" />
+              <h3 style={{ margin: '1rem 0 0.5rem', color: '#0f172a' }}>No rooms added yet</h3>
+              <p style={{ marginBottom: '1.5rem' }}>Get started by manually adding rooms or importing from Excel.</p>
+              <Button icon={<Icon name="plus" />} onClick={() => { setEditing(null); setDrawerOpen(true); }}>
+                Add Room
+              </Button>
+            </div>
+          ) : (
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Room Code</th>
+                  <th>Type</th>
+                  <th>Departments</th>
+                  <th>Capacity</th>
+                  <th>Building</th>
+                  <th>Latest Util%</th>
+                  <th />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {filtered.map((room) => (
+                  <tr key={room.id}>
+                    <td>{room.name}</td>
+                    <td><Badge tone={room.room_type === "Lab" ? "success" : room.room_type === "Both" ? "warning" : "info"}>{room.room_type}</Badge></td>
+                    <td>
+                      <div style={{ display: "flex", gap: "0.25rem", flexWrap: "wrap" }}>
+                        {(room.departments ?? []).length > 0 ? (
+                          room.departments.map((id) => (
+                            <Badge key={id} tone="neutral">
+                              {departments?.find((d) => d.id === id)?.code ?? id}
+                            </Badge>
+                          ))
+                        ) : (
+                          <Badge tone="neutral">GLOBAL</Badge>
+                        )}
+                      </div>
+                    </td>
+                    <td>{room.capacity}</td>
+                    <td>{room.building ?? "-"}</td>
+                    <td>{utilizationMap.get(room.name)?.toFixed(1) ?? "-"}</td>
+                    <td className="row-actions">
+                      <Button tone="ghost" icon={<Icon name="settings" />} onClick={() => { setEditing(room); setDrawerOpen(true); }}>
+                        Edit
+                      </Button>
+                      <Button tone="ghost" icon={<Icon name="close" />} onClick={() => setDeleting(room)}>
+                        Delete
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
       </Card>
+
+      {/* Delete Confirmation Modal */}
+      {deleting && (
+        <div style={{
+          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 1000,
+          display: 'flex', alignItems: 'center', justifyContent: 'center'
+        }}>
+          <div style={{ background: 'white', padding: '24px', borderRadius: '8px', maxWidth: '400px', boxShadow: '0 4px 6px rgba(0,0,0,0.1)' }}>
+            <h3 style={{ marginTop: 0 }}>Delete Room</h3>
+            <p>Are you sure you want to delete <strong>{deleting.name}</strong>?</p>
+            <p className="muted">This cannot be undone.</p>
+            <div style={{ marginTop: '20px', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <Button tone="secondary" onClick={() => setDeleting(null)}>Cancel</Button>
+              <Button tone="danger" onClick={() => deleteMutation.mutate(deleting)}>Delete</Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <Drawer
         open={drawerOpen}

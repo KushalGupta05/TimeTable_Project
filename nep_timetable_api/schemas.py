@@ -9,7 +9,7 @@ CourseType = Literal["Major", "Minor", "SEC", "VAC", "AEC", "Skill-Based"]
 Designation = Literal["Professor", "Associate Professor", "Assistant Professor", "Guest Faculty"]
 RoomType = Literal["Theory", "Lab", "Both"]
 Role = Literal["SUPER_ADMIN", "COLLEGE_ADMIN", "FACULTY", "STUDENT"]
-JobStatus = Literal["PENDING", "RUNNING", "DONE", "FEASIBLE", "INFEASIBLE", "FAILED"]
+JobStatus = Literal["PENDING", "RUNNING", "DONE", "FEASIBLE", "INFEASIBLE", "FAILED", "ARCHIVED"]
 ImportMode = Literal["append", "replace"]
 
 

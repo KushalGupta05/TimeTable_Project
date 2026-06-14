@@ -37,6 +37,7 @@ export function GroupsPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<StudentGroup | null>(null);
+  const [deleting, setDeleting] = useState<StudentGroup | null>(null);
   const form = useForm<GroupFormValues>({ defaultValues });
 
   const selectedGroup = useMemo(
@@ -77,13 +78,14 @@ export function GroupsPage() {
     },
   });
 
-  async function removeGroup(group: StudentGroup) {
-    if (!window.confirm(`Delete ${group.name}?`)) {
-      return;
+  const deleteMutation = useMutation({
+    mutationFn: async (group: StudentGroup) =>
+      apiJson(`/student-groups/${group.id}`, { method: "DELETE" }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["groups"] });
+      setDeleting(null);
     }
-    await apiJson(`/student-groups/${group.id}`, { method: "DELETE" });
-    await queryClient.invalidateQueries({ queryKey: ["groups"] });
-  }
+  });
 
   return (
     <div className="page-stack">
@@ -111,25 +113,36 @@ export function GroupsPage() {
             <Badge tone="info">{groupsQuery.data?.length ?? 0} groups</Badge>
           </div>
           <div className="group-cards">
-            {(groupsQuery.data ?? []).map((group) => (
-              <button
-                key={group.id}
-                className={`group-card ${selectedGroup?.id === group.id ? "group-card-active" : ""}`}
-                onClick={() => setSelectedId(group.id)}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-                  <strong>{group.name}</strong>
-                  <Badge tone="neutral">
-                    {departments?.find((d) => d.id === group.department_id)?.code ?? "GLOBAL"}
-                  </Badge>
-                </div>
-                <span>{group.program}</span>
-                <div className="group-card-meta">
-                  <Badge tone="info">{group.size} students</Badge>
-                  <Badge tone="warning">{group.num_batches} batches</Badge>
-                </div>
-              </button>
-            ))}
+            {groupsQuery.data?.length === 0 && !groupsQuery.isLoading ? (
+              <div style={{ padding: '2rem 1rem', textAlign: 'center', color: '#64748b' }}>
+                <Icon name="users" />
+                <h4 style={{ margin: '1rem 0 0.5rem', color: '#0f172a' }}>No groups added yet</h4>
+                <p style={{ fontSize: '0.875rem', marginBottom: '1.5rem' }}>Create groups to assign curriculum.</p>
+                <Button tone="secondary" icon={<Icon name="plus" />} onClick={() => { setEditing(null); setDrawerOpen(true); }}>
+                  Add Group
+                </Button>
+              </div>
+            ) : (
+              (groupsQuery.data ?? []).map((group) => (
+                <button
+                  key={group.id}
+                  className={`group-card ${selectedGroup?.id === group.id ? "group-card-active" : ""}`}
+                  onClick={() => setSelectedId(group.id)}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+                    <strong>{group.name}</strong>
+                    <Badge tone="neutral">
+                      {departments?.find((d) => d.id === group.department_id)?.code ?? "GLOBAL"}
+                    </Badge>
+                  </div>
+                  <span>{group.program}</span>
+                  <div className="group-card-meta">
+                    <Badge tone="info">{group.size} students</Badge>
+                    <Badge tone="warning">{group.num_batches} batches</Badge>
+                  </div>
+                </button>
+              ))
+            )}
           </div>
         </Card>
 
@@ -147,7 +160,7 @@ export function GroupsPage() {
                   <Button tone="secondary" icon={<Icon name="settings" />} onClick={() => { setEditing(selectedGroup); setDrawerOpen(true); }}>
                     Edit
                   </Button>
-                  <Button tone="ghost" icon={<Icon name="close" />} onClick={() => void removeGroup(selectedGroup)}>
+                  <Button tone="ghost" icon={<Icon name="close" />} onClick={() => setDeleting(selectedGroup)}>
                     Delete
                   </Button>
                 </div>
@@ -182,6 +195,25 @@ export function GroupsPage() {
           )}
         </Card>
       </div>
+
+      {/* Delete Confirmation Modal */}
+      {deleting && (
+        <div style={{
+          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 1000,
+          display: 'flex', alignItems: 'center', justifyContent: 'center'
+        }}>
+          <div style={{ background: 'white', padding: '24px', borderRadius: '8px', maxWidth: '400px', boxShadow: '0 4px 6px rgba(0,0,0,0.1)' }}>
+            <h3 style={{ marginTop: 0 }}>Delete Group</h3>
+            <p>Are you sure you want to delete <strong>{deleting.name}</strong>?</p>
+            <p className="muted">This cannot be undone.</p>
+            <div style={{ marginTop: '20px', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <Button tone="secondary" onClick={() => setDeleting(null)}>Cancel</Button>
+              <Button tone="danger" onClick={() => deleteMutation.mutate(deleting)}>Delete</Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <Drawer
         open={drawerOpen}

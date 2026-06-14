@@ -70,6 +70,21 @@ export function SessionPage() {
     await queryClient.invalidateQueries();
   }
 
+  async function handleDeleteSession(sessionId: string) {
+    if (
+      !window.confirm(
+        "Are you sure you want to delete this session? This will permanently remove all associated subjects, faculty, rooms, groups, and timetable jobs. This action cannot be undone."
+      )
+    ) {
+      return;
+    }
+    await apiJson(`/sessions/${sessionId}`, {
+      method: "DELETE",
+    });
+    await refreshSessions();
+    await queryClient.invalidateQueries();
+  }
+
   return (
     <div className="page-stack">
       <PageHeader
@@ -164,9 +179,14 @@ export function SessionPage() {
               <div className="summary-pill-row">
                 {session.is_active ? <Badge tone="success">Active</Badge> : null}
                 {!session.is_active ? (
-                  <Button tone="secondary" onClick={() => void activateSession(session.id)}>
-                    Make Active
-                  </Button>
+                  <>
+                    <Button tone="secondary" onClick={() => void activateSession(session.id)}>
+                      Make Active
+                    </Button>
+                    <Button tone="danger" onClick={() => void handleDeleteSession(session.id)}>
+                      Delete
+                    </Button>
+                  </>
                 ) : null}
               </div>
             </div>

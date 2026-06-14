@@ -19,6 +19,7 @@ from .repositories import (
     create_academic_session,
     create_entity,
     create_job,
+    delete_academic_session,
     delete_entity,
     get_academic_session,
     get_active_session,
@@ -218,6 +219,19 @@ def update_session_route(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found") from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+
+@api_router.delete("/sessions/{session_id}", response_model=DeleteResponse)
+def delete_session_route(
+    session_id: str,
+    user: dict[str, Any] = Depends(require_admin),
+    settings: Settings = Depends(get_settings),
+) -> DeleteResponse:
+    try:
+        delete_academic_session(settings, user["tenant_id"], session_id)
+        return DeleteResponse(deleted=session_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found") from exc
 
 
 @api_router.get("/departments", response_model=list[DepartmentOut])

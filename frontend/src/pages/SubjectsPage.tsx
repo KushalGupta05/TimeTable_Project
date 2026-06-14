@@ -34,6 +34,7 @@ export function SubjectsPage() {
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Subject | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [deleting, setDeleting] = useState<Subject | null>(null);
   const form = useForm<SubjectFormValues>({ defaultValues });
 
   useEffect(() => {
@@ -75,13 +76,14 @@ export function SubjectsPage() {
     },
   });
 
-  async function removeSubject(subject: Subject) {
-    if (!window.confirm(`Delete ${subject.name}?`)) {
-      return;
+  const deleteMutation = useMutation({
+    mutationFn: async (subject: Subject) =>
+      apiJson(`/subjects/${subject.id}`, { method: "DELETE" }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["subjects"] });
+      setDeleting(null);
     }
-    await apiJson(`/subjects/${subject.id}`, { method: "DELETE" });
-    await queryClient.invalidateQueries({ queryKey: ["subjects"] });
-  }
+  });
 
   return (
     <div className="page-stack">
@@ -111,45 +113,75 @@ export function SubjectsPage() {
           <Badge tone="info">{filtered.length} records</Badge>
         </div>
         <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Subject Name</th>
-                <th>Department</th>
-                <th>Theory Credits</th>
-                <th>Lab Credits</th>
-                <th>Course Type</th>
-                <th>Semester</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((subject) => (
-                <tr key={subject.id}>
-                  <td>{subject.name}</td>
-                  <td>
-                    <Badge tone="neutral">
-                      {departments?.find((d) => d.id === subject.department_id)?.code ?? "GLOBAL"}
-                    </Badge>
-                  </td>
-                  <td>{subject.credits}</td>
-                  <td>{subject.lab_credits}</td>
-                  <td><Badge tone="info">{subject.course_type}</Badge></td>
-                  <td>{subject.semester ?? "-"}</td>
-                  <td className="row-actions">
-                    <Button tone="ghost" icon={<Icon name="settings" />} onClick={() => { setEditing(subject); setDrawerOpen(true); }}>
-                      Edit
-                    </Button>
-                    <Button tone="ghost" icon={<Icon name="close" />} onClick={() => void removeSubject(subject)}>
-                      Delete
-                    </Button>
-                  </td>
+          {subjectsQuery.data?.length === 0 && !subjectsQuery.isLoading ? (
+            <div style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>
+              <Icon name="book" />
+              <h3 style={{ margin: '1rem 0 0.5rem', color: '#0f172a' }}>No subjects added yet</h3>
+              <p style={{ marginBottom: '1.5rem' }}>Get started by manually adding subjects or importing from Excel.</p>
+              <Button icon={<Icon name="plus" />} onClick={() => { setEditing(null); setDrawerOpen(true); }}>
+                Add Subject
+              </Button>
+            </div>
+          ) : (
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Subject Name</th>
+                  <th>Department</th>
+                  <th>Theory Credits</th>
+                  <th>Lab Credits</th>
+                  <th>Course Type</th>
+                  <th>Semester</th>
+                  <th />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {filtered.map((subject) => (
+                  <tr key={subject.id}>
+                    <td>{subject.name}</td>
+                    <td>
+                      <Badge tone="neutral">
+                        {departments?.find((d) => d.id === subject.department_id)?.code ?? "GLOBAL"}
+                      </Badge>
+                    </td>
+                    <td>{subject.credits}</td>
+                    <td>{subject.lab_credits}</td>
+                    <td><Badge tone="info">{subject.course_type}</Badge></td>
+                    <td>{subject.semester ?? "-"}</td>
+                    <td className="row-actions">
+                      <Button tone="ghost" icon={<Icon name="settings" />} onClick={() => { setEditing(subject); setDrawerOpen(true); }}>
+                        Edit
+                      </Button>
+                      <Button tone="ghost" icon={<Icon name="close" />} onClick={() => setDeleting(subject)}>
+                        Delete
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
       </Card>
+
+      {/* Delete Confirmation Modal */}
+      {deleting && (
+        <div style={{
+          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 1000,
+          display: 'flex', alignItems: 'center', justifyContent: 'center'
+        }}>
+          <div style={{ background: 'white', padding: '24px', borderRadius: '8px', maxWidth: '400px', boxShadow: '0 4px 6px rgba(0,0,0,0.1)' }}>
+            <h3 style={{ marginTop: 0 }}>Delete Subject</h3>
+            <p>Are you sure you want to delete <strong>{deleting.name}</strong>?</p>
+            <p className="muted">This cannot be undone.</p>
+            <div style={{ marginTop: '20px', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <Button tone="secondary" onClick={() => setDeleting(null)}>Cancel</Button>
+              <Button tone="danger" onClick={() => deleteMutation.mutate(deleting)}>Delete</Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <Drawer
         open={drawerOpen}

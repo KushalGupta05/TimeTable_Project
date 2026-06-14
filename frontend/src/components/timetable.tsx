@@ -1,8 +1,53 @@
-import { useState, type ReactNode } from "react";
+import { useState, useEffect, type ReactNode } from "react";
 
 import type { TimetableEntry } from "../types";
 import { buildGrid, roomHeatmap } from "../lib/timetable";
 import { DAYS, TIME_LABELS, cls } from "../lib/utils";
+
+// Helper for subject colors
+function stringToColor(str: string, isLab: boolean) {
+  let hash = 0;
+  for (let i = 0; i < str.length; i++) {
+    hash = str.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  const h = hash % 360;
+  // Use HSL for pleasant colors. Theory gets lighter pastel, lab gets slightly more saturated/different lightness.
+  return isLab ? `hsl(${h}, 60%, 85%)` : `hsl(${h}, 70%, 92%)`;
+}
+
+// Modal component for Timetable entry
+function EntryModal({ entry, onClose }: { entry: TimetableEntry, onClose: () => void }) {
+  useEffect(() => {
+    function handleEscape(e: KeyboardEvent) {
+      if (e.key === 'Escape') onClose();
+    }
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [onClose]);
+
+  return (
+    <div style={{
+      position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+      backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 1000,
+      display: 'flex', alignItems: 'center', justifyContent: 'center'
+    }} onClick={onClose}>
+      <div 
+        style={{ background: 'white', padding: '24px', borderRadius: '8px', minWidth: '300px', boxShadow: '0 4px 6px rgba(0,0,0,0.1)' }}
+        onClick={e => e.stopPropagation()}
+      >
+        <h3 style={{ marginTop: 0 }}>{entry.subject}</h3>
+        <p><strong>Type:</strong> {entry.type}</p>
+        <p><strong>Faculty:</strong> {entry.faculty}</p>
+        <p><strong>Room:</strong> {entry.room}</p>
+        <p><strong>Group:</strong> {entry.group} {entry.batch ? `(Batch ${entry.batch})` : ''}</p>
+        <p><strong>Time:</strong> {entry.time} ({entry.duration} hrs)</p>
+        <div style={{ marginTop: '20px', textAlign: 'right' }}>
+          <button onClick={onClose} style={{ padding: '8px 16px', border: 'none', background: '#e2e8f0', borderRadius: '4px', cursor: 'pointer' }}>Close</button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function TimetableGrid({
   entries,
@@ -14,6 +59,7 @@ export function TimetableGrid({
   subtitleForEntry: (entry: TimetableEntry) => ReactNode;
 }) {
   const [hoveredSubject, setHoveredSubject] = useState<string | null>(null);
+  const [selectedEntry, setSelectedEntry] = useState<TimetableEntry | null>(null);
   const grid = buildGrid(entries);
 
   return (
@@ -50,7 +96,7 @@ export function TimetableGrid({
                   if (!cell.entries || cell.entries.length === 0) {
                     return (
                       <td key={`${day}-${label}`} className="timetable-empty">
-                        -
+                        {/* Ensure gap is shown as an empty cell */}
                       </td>
                     );
                   }
@@ -64,22 +110,29 @@ export function TimetableGrid({
                         {cell.entries.map((entry, idx) => {
                           const isHovered = hoveredSubject === entry.subject;
                           const isDimmed = hoveredSubject !== null && hoveredSubject !== entry.subject;
+                          const bgColor = stringToColor(entry.subject, entry.type === "Lab");
                           
                           return (
                             <div
                               key={`${entry.subject}-${idx}`}
                               onMouseEnter={() => setHoveredSubject(entry.subject)}
                               onMouseLeave={() => setHoveredSubject(null)}
+                              onClick={() => setSelectedEntry(entry)}
                               className={cls(
                                 "timetable-entry",
                                 entry.type === "Theory" ? "timetable-theory" : "timetable-lab",
                                 isHovered && "hover-highlight",
                                 isDimmed && "hover-dimmed"
                               )}
+                              style={{ 
+                                backgroundColor: bgColor, 
+                                cursor: 'pointer',
+                                borderLeft: entry.type === 'Lab' ? '4px solid #475569' : 'none' 
+                              }}
                             >
-                              <strong>{entry.subject}</strong>
-                              <span>{subtitleForEntry(entry)}</span>
-                              <small>{entry.room}</small>
+                              <strong style={{ fontSize: '0.9em' }}>{entry.subject}</strong>
+                              <span style={{ fontSize: '0.8em', color: '#475569' }}>{subtitleForEntry(entry)}</span>
+                              <small style={{ fontSize: '0.75em', display: 'block', color: '#64748b' }}>{entry.room}</small>
                             </div>
                           );
                         })}
@@ -92,6 +145,9 @@ export function TimetableGrid({
           </tbody>
         </table>
       </div>
+      {selectedEntry && (
+        <EntryModal entry={selectedEntry} onClose={() => setSelectedEntry(null)} />
+      )}
     </div>
   );
 }

@@ -105,6 +105,17 @@ export interface BacklogStudent {
   backlogs: BacklogItem[];
 }
 
+export interface SolverStats {
+  status: string;
+  status_code: number;
+  wall_time_seconds: number;
+  objective_value?: number | null;
+  best_objective_bound?: number | null;
+  num_conflicts?: number;
+  num_branches?: number;
+  [key: string]: unknown;
+}
+
 export interface JobOut {
   id: string;
   tenant_id: string;
@@ -113,7 +124,7 @@ export interface JobOut {
   created_at: string;
   started_at?: string | null;
   completed_at?: string | null;
-  solver_stats?: Record<string, unknown> | null;
+  solver_stats?: SolverStats | null;
   error_message?: string | null;
   warning_count: number;
   export_available: boolean;
@@ -133,6 +144,7 @@ export interface TimetableEntry {
   type: "Theory" | "Lab";
   course_type: string;
   group: string;
+  groups?: string[];
   batch?: string | null;
   batch_num?: number | null;
   program: string;

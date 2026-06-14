@@ -1,0 +1,188 @@
+:root {
+  /* SEMrush-inspired Palette */
+  --sem-purple: #805ad5;
+  --sem-purple-light: #f3f0ff;
+  --sem-slate: #1e293b;
+  --sem-slate-hover: #334155;
+  --sem-bg: #f5f7fa;
+  --sem-border: #e2e8f0;
+  --sem-text-muted: #64748b;
+  
+  /* Overriding existing tokens */
+  --shell-accent: var(--sem-purple);
+  --color-canvas: var(--sem-bg);
+  --radius-md: 12px;
+}
+
+/* Sidebar Refinements */
+.sidebar {
+  background: var(--sem-slate) !important;
+  border-right: none !important;
+}
+
+.brand-mark {
+  background: rgba(167, 139, 250, 0.15) !important;
+  border-color: rgba(167, 139, 250, 0.3) !important;
+  color: #a78bfa !important;
+}
+
+.nav-link:hover {
+  background: var(--sem-slate-hover) !important;
+}
+
+.nav-link-active {
+  background: var(--sem-slate-hover) !important;
+  border-left: 4px solid var(--sem-purple) !important;
+  border-radius: 0 !important;
+  color: #ffffff !important;
+}
+
+/* Dashboard Widget Grid */
+.sem-widget-grid {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 1.5rem;
+  margin-top: 1.5rem;
+}
+
+.sem-card {
+  background: white;
+  border: 1px solid var(--sem-border);
+  border-radius: 12px;
+  padding: 1.5rem;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.sem-card:hover {
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+}
+
+.sem-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1.25rem;
+}
+
+.sem-card-title {
+  font-size: 1rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.sem-card-title i {
+  color: var(--sem-purple);
+}
+
+/* Metric Styles */
+.sem-metrics-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 1.25rem;
+}
+
+.sem-metric-item {
+  display: flex;
+  flex-direction: column;
+}
+
+.sem-metric-label {
+  font-size: 0.8rem;
+  color: var(--sem-text-muted);
+  margin-bottom: 0.5rem;
+}
+
+.sem-metric-value {
+  font-size: 1.5rem;
+  font-weight: 700;
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.sem-badge {
+  font-size: 0.7rem;
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-weight: 600;
+}
+
+.sem-badge-success { background: var(--color-green-100); color: var(--color-green-700); }
+.sem-badge-warning { background: var(--color-amber-100); color: var(--color-amber-700); }
+.sem-badge-danger { background: var(--color-red-100); color: var(--color-red-700); }
+
+/* Circular Gauge Overlay */
+.sem-gauge-container {
+  position: relative;
+  width: 140px;
+  height: 140px;
+  margin: 0 auto;
+}
+
+.sem-gauge-value {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+}
+
+.sem-gauge-value strong {
+  display: block;
+  font-size: 1.75rem;
+  line-height: 1;
+}
+
+.sem-gauge-value span {
+  font-size: 0.65rem;
+  color: var(--sem-text-muted);
+  text-transform: uppercase;
+}
+
+/* Utilities */
+.clickable { cursor: pointer; }
+.btn-full { width: 100%; justify-content: center; margin-top: 0.5rem; }
+.btn-xs { padding: 4px 8px !important; font-size: 0.75rem !important; min-height: 0 !important; }
+.span-12 { grid-column: span 12; }
+.span-8 { grid-column: span 8; }
+.span-4 { grid-column: span 4; }
+
+/* Timetable Stack & Hover Effects */
+.timetable-cell-container {
+  padding: 4px !important;
+  vertical-align: top !important;
+}
+
+.timetable-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  height: 100%;
+}
+
+.timetable-entry {
+  transition: transform 0.2s ease, opacity 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease !important;
+  cursor: pointer;
+  position: relative;
+  z-index: 1;
+}
+
+.hover-highlight {
+  transform: scale(1.02);
+  z-index: 10 !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15) !important;
+  filter: brightness(1.05);
+  border-width: 2px !important;
+}
+
+.hover-dimmed {
+  opacity: 0.3;
+  filter: grayscale(0.5);
+}
+
+@media (max-width: 1024px) {
+  .span-8, .span-4 { grid-column: span 12; }
+}

@@ -1,10 +1,10 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
 import { useJob } from "../hooks/useData";
 import { apiJson } from "../lib/api";
-import { Badge, Button, Card, Icon, PageHeader, ProgressStepper } from "../components/ui";
+import { Badge, Button, Card, Icon, PageHeader } from "../components/ui";
 import { formatDateTime, formatDuration, isTerminal, statusTone, summarizeError } from "../lib/utils";
 
 export function ProgressPage() {
@@ -12,6 +12,23 @@ export function ProgressPage() {
   const { jobId = "" } = useParams();
   const jobQuery = useJob(jobId, (job) => (!job || !isTerminal(job.status) ? 2000 : false));
   const job = jobQuery.data;
+
+  const [elapsedMs, setElapsedMs] = useState(0);
+
+  useEffect(() => {
+    if (!job) return;
+    if (job.status === "RUNNING" && job.started_at) {
+      const startMs = new Date(job.started_at).getTime();
+      // Calculate immediately
+      setElapsedMs(Math.max(0, Date.now() - startMs));
+      const interval = setInterval(() => {
+        setElapsedMs(Math.max(0, Date.now() - startMs));
+      }, 100);
+      return () => clearInterval(interval);
+    } else {
+      setElapsedMs((job.solver_stats?.wall_time_seconds ?? 0) * 1000);
+    }
+  }, [job?.status, job?.started_at, job?.solver_stats?.wall_time_seconds]);
 
   const logsQuery = useQuery({
     queryKey: ["jobLogs", jobId],
@@ -22,18 +39,25 @@ export function ProgressPage() {
 
   const liveLogs = logsQuery.data?.logs || job?.logs_excerpt || "Waiting for solver output...";
 
-  const steps = useMemo(() => {
+  const { progress, stepName } = useMemo(() => {
     const logs = liveLogs;
     const status = job?.status ?? "PENDING";
-    return [
-      { label: "Session Creation", state: logs.includes("Creating class sessions") ? "done" : status === "PENDING" ? "active" : "pending" },
-      { label: "Variable Creation", state: logs.includes("Creating variables") ? "done" : "pending" },
-      { label: "Hard Constraints", state: logs.includes("Adding hard constraints") ? "done" : "pending" },
-      { label: "Soft Objectives", state: logs.includes("Optimization objective set") ? "done" : "pending" },
-      { label: "Solving", state: status === "RUNNING" ? "active" : status === "DONE" || status === "FEASIBLE" || status === "FAILED" || status === "INFEASIBLE" ? "done" : "pending" },
-      { label: "Export", state: job?.export_available ? "done" : status === "DONE" || status === "FEASIBLE" ? "active" : "pending" },
-    ] as Array<{ label: string; state: "done" | "active" | "pending" }>;
-  }, [job]);
+    
+    if (status === "PENDING") return { progress: 0, stepName: "Starting..." };
+    if (status === "DONE" || status === "FEASIBLE") return { progress: 100, stepName: "Saving results" };
+    if (status === "FAILED" || status === "INFEASIBLE") return { progress: 100, stepName: "Failed" };
+    
+    // RUNNING states
+    if (logs.includes("LLM evaluating") || logs.includes("Evaluating")) {
+      return { progress: 60, stepName: "Step 2: LLM evaluating" };
+    }
+    if (logs.includes("Saving") || logs.includes("Export")) {
+      return { progress: 90, stepName: "Step 3: Saving results" };
+    }
+    
+    // Default generating
+    return { progress: 20, stepName: "Step 1: Generating candidates" };
+  }, [liveLogs, job?.status]);
 
   useEffect(() => {
     if (job && (job.status === "DONE" || job.status === "FEASIBLE")) {
@@ -82,11 +106,28 @@ export function ProgressPage() {
                 <p>Started {formatDateTime(job.started_at ?? job.created_at)}</p>
               </div>
               <div className="summary-pill-row">
-                <Badge tone="info">Solver {formatDuration(Number(job.solver_stats?.wall_time_seconds ?? 0))}</Badge>
+                <Badge tone="info">Solver {formatDuration(elapsedMs / 1000)}</Badge>
                 <Badge tone={statusTone(job.status)}>{job.status}</Badge>
               </div>
             </div>
-            <ProgressStepper steps={steps} />
+            
+            <div style={{ marginTop: '2rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+                <strong>{stepName}</strong>
+                <span>{progress}%</span>
+              </div>
+              <div style={{ width: '100%', height: '12px', backgroundColor: '#e2e8f0', borderRadius: '6px', overflow: 'hidden' }}>
+                <div style={{ width: `${progress}%`, height: '100%', backgroundColor: '#3b82f6', transition: 'width 0.5s ease-in-out' }} />
+              </div>
+            </div>
+            
+            {job.status === "RUNNING" && (
+              <div className="action-row" style={{ marginTop: '1.5rem' }}>
+                <Button tone="danger" onClick={() => navigate("/admin/dashboard")}>
+                  Cancel Generation
+                </Button>
+              </div>
+            )}
           </Card>
 
           <div className="stats-grid progress-metrics-grid">
@@ -103,8 +144,13 @@ export function ProgressPage() {
             </div>
             <pre className="log-panel">{liveLogs}</pre>
             <div className="action-row">
-              <Button tone="secondary" icon={<Icon name="results" />} onClick={() => navigate(`/admin/jobs/${job.id}/results/sections`)}>
-                View Results
+              <Button 
+                tone="secondary" 
+                icon={<Icon name="results" />} 
+                onClick={() => navigate(`/admin/jobs/${job.id}/results/sections`)}
+                disabled={!job.export_available && job.status !== "DONE" && job.status !== "FEASIBLE"}
+              >
+                {job.status === "RUNNING" ? "Results Coming Soon..." : "View Results"}
               </Button>
             </div>
           </Card>

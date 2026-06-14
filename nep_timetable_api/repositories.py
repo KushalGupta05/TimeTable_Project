@@ -352,6 +352,33 @@ def create_academic_session(
     return created
 
 
+def delete_academic_session(settings: Settings, tenant_id: str, session_id: str) -> None:
+    with connect(settings) as conn:
+        # Delete related data first (since we don't rely solely on cascades)
+        # We delete from all session-scoped tables
+        for kind, spec in ENTITY_SPECS.items():
+            if kind == "departments":
+                continue  # Departments are tenant-wide
+            conn.execute(
+                f"DELETE FROM {spec['table']} WHERE tenant_id = ? AND session_id = ?",
+                (tenant_id, session_id),
+            )
+        
+        # Delete jobs (not in ENTITY_SPECS)
+        conn.execute(
+            "DELETE FROM timetable_jobs WHERE tenant_id = ? AND session_id = ?",
+            (tenant_id, session_id),
+        )
+        
+        # Delete the session itself
+        cursor = conn.execute(
+            "DELETE FROM academic_sessions WHERE tenant_id = ? AND id = ?",
+            (tenant_id, session_id),
+        )
+        if cursor.rowcount == 0:
+            raise LookupError(session_id)
+
+
 def update_academic_session(
     settings: Settings,
     tenant_id: str,

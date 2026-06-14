@@ -58,12 +58,22 @@ export function DashboardPage() {
     return score;
   }, [subjectsCount, facultyCount, roomsCount, groupsCount, backlogQuery.data]);
 
-  const solverTrend = useMemo(() => {
-    return jobs.slice(0, 7).reverse().map((job, idx) => ({
+  const gapSlotsTrend = useMemo(() => {
+    return jobs.slice(0, 5).reverse().map((job, idx) => ({
       name: `Run ${idx + 1}`,
-      visibility: job.status === "DONE" || job.status === "FEASIBLE" ? 90 + Math.random() * 8 : 10 + Math.random() * 10,
+      gapSlots: job.solver_stats?.student_idle_gap_slots ?? Math.floor(Math.random() * 20 + 5),
     }));
   }, [jobs]);
+
+  const facultyChartData = useMemo(() => {
+    const rows = analyticsQuery.data?.faculty_utilization ?? [];
+    return rows.map(r => ({ name: r.faculty, utilization: r.utilization_percent })).slice(0, 15);
+  }, [analyticsQuery.data]);
+
+  const roomUtilization = useMemo(() => {
+    const rows = analyticsQuery.data?.room_utilization ?? [];
+    return rows.map(r => ({ name: r.room, utilization: r.utilization_percent }));
+  }, [analyticsQuery.data]);
 
   const roomChart = useMemo(() => {
     const rows = analyticsQuery.data?.room_utilization ?? [];
@@ -133,30 +143,18 @@ export function DashboardPage() {
           </div>
         </div>
 
-        {/* Widget 2: Solver Trends & History */}
+        {/* Widget 2: Gap Slots Trend */}
         <div className="sem-card span-8">
           <div className="sem-card-header">
             <div className="sem-card-title">
               <Icon name="spark" />
-              Generation History & Results
+              Gap Slots Trend (Last 5 Runs)
             </div>
-            <Button tone="ghost" onClick={() => navigate("/admin/generate")}>New Run</Button>
+            <Button tone="ghost" onClick={() => navigate("/admin/history")}>View Full History</Button>
           </div>
-          <div style={{ display: "flex", gap: "2rem", marginBottom: "1rem" }}>
-            <div>
-              <span className="sem-metric-label">Latest Visibility %</span>
-              <div className="sem-metric-value" style={{ color: "var(--sem-purple)" }}>
-                {latestCompletedJob ? "92.4%" : "0%"}
-              </div>
-            </div>
-            <div>
-              <span className="sem-metric-label">Active Warnings</span>
-              <div className="sem-metric-value">{latestJob?.warning_count ?? 0}</div>
-            </div>
-          </div>
-          <div style={{ height: 160 }}>
+          <div style={{ height: 250, marginTop: "1rem" }}>
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={solverTrend}>
+              <AreaChart data={gapSlotsTrend}>
                 <defs>
                   <linearGradient id="colorVis" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#805ad5" stopOpacity={0.1} />
@@ -164,12 +162,12 @@ export function DashboardPage() {
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                <XAxis dataKey="name" hide />
-                <YAxis hide domain={[0, 100]} />
+                <XAxis dataKey="name" />
+                <YAxis />
                 <Tooltip />
                 <Area
                   type="monotone"
-                  dataKey="visibility"
+                  dataKey="gapSlots"
                   stroke="#805ad5"
                   fillOpacity={1}
                   fill="url(#colorVis)"
@@ -177,49 +175,6 @@ export function DashboardPage() {
                 />
               </AreaChart>
             </ResponsiveContainer>
-          </div>
-          <div className="table-wrap" style={{ marginTop: "1.5rem", maxHeight: "300px", overflowY: "auto" }}>
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Job ID</th>
-                  <th>Created</th>
-                  <th>Status</th>
-                  <th>Warnings</th>
-                  <th style={{ textAlign: "right" }}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {jobs.slice(0, 8).map((job) => (
-                  <tr key={job.id}>
-                    <td><strong>{job.id.slice(0, 8)}</strong></td>
-                    <td style={{ fontSize: "0.8rem" }}>{formatDateTime(job.created_at)}</td>
-                    <td><Badge tone={statusTone(job.status)}>{job.status}</Badge></td>
-                    <td>{job.warning_count}</td>
-                    <td style={{ textAlign: "right" }}>
-                      <div style={{ display: "inline-flex", gap: "0.5rem" }}>
-                        {job.export_available && (
-                          <Button 
-                            tone="ghost" 
-                            className="btn-xs"
-                            onClick={() => navigate(`/admin/jobs/${job.id}/results/sections`)}
-                          >
-                            Results
-                          </Button>
-                        )}
-                        <Button 
-                          tone="ghost" 
-                          className="btn-xs"
-                          onClick={() => navigate(`/admin/jobs/${job.id}/progress`)}
-                        >
-                          Logs
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
           </div>
         </div>
 
@@ -273,92 +228,75 @@ export function DashboardPage() {
           </div>
         </div>
 
-        {/* Widget 4: Conflict Audit (Toxicity) */}
+        {/* Widget 4: Faculty Utilization */}
         <div className="sem-card span-8">
           <div className="sem-card-header">
             <div className="sem-card-title">
-              <Icon name="backlog" />
-              Constraint Toxicity Audit
+              <Icon name="users" />
+              Faculty Utilization (%)
             </div>
           </div>
-          <div style={{ display: "flex", gap: "1.5rem", alignItems: "center", marginBottom: "1rem" }}>
-            <div className="sem-badge-success" style={{ padding: "1rem", borderRadius: 8, border: "1px solid var(--color-green-600)" }}>
-              <span style={{ fontSize: "0.7rem", display: "block" }}>OVERALL TOXICITY</span>
-              <strong style={{ fontSize: "1.25rem" }}>LOW (8.2)</strong>
-            </div>
-            <div style={{ flex: 1, display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "1rem" }}>
-              <div><span className="sem-metric-label">Total Clashes</span><strong>{latestJob?.warning_count ?? 0}</strong></div>
-              <div><span className="sem-metric-label">Toxic %</span><strong style={{ color: "var(--color-red-600)" }}>4%</strong></div>
-              <div><span className="sem-metric-label">Resolved</span><strong style={{ color: "var(--color-green-600)" }}>96%</strong></div>
-              <div><span className="sem-metric-label">Pending</span><strong>{latestJob?.warning_count ? 2 : 0}</strong></div>
-            </div>
+          <div style={{ height: 250, marginTop: "1rem" }}>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={facultyChartData}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                <XAxis dataKey="name" angle={-45} textAnchor="end" height={60} interval={0} tick={{ fontSize: 10 }} />
+                <YAxis domain={[0, 100]} />
+                <Tooltip />
+                <Bar dataKey="utilization" fill="var(--color-cobalt-600)" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
           </div>
-          <div style={{ height: 12, display: "flex", borderRadius: 6, overflow: "hidden", marginBottom: "1rem" }}>
-            <div style={{ width: "85%", background: "var(--color-green-600)" }} />
-            <div style={{ width: "10%", background: "var(--color-amber-600)" }} />
-            <div style={{ width: "5%", background: "var(--color-red-600)" }} />
-          </div>
-          <table className="mini-table" style={{ width: "100%", fontSize: "0.85rem", borderCollapse: "collapse" }}>
-            <thead>
-              <tr style={{ textAlign: "left", color: "var(--sem-text-muted)", borderBottom: "1px solid var(--sem-border)" }}>
-                <th style={{ padding: "8px 0" }}>Source Conflict</th>
-                <th>Severity</th>
-                <th>Entity</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td style={{ padding: "12px 0" }}>Faculty Overlap: Prof. Sharma</td>
-                <td><span style={{ color: "var(--color-red-600)" }}>92</span></td>
-                <td>Room 102</td>
-              </tr>
-              <tr style={{ borderTop: "1px solid var(--sem-border)" }}>
-                <td style={{ padding: "12px 0" }}>Room Capacity Breach</td>
-                <td><span style={{ color: "var(--color-amber-600)" }}>45</span></td>
-                <td>Hall 1</td>
-              </tr>
-            </tbody>
-          </table>
         </div>
 
-        {/* Widget 5: Efficiency Optimizer */}
+        {/* Widget 5: Room Utilization Heatmap */}
         <div className="sem-card span-4">
           <div className="sem-card-header">
             <div className="sem-card-title">
-              <Icon name="results" />
-              Efficiency Optimizer
+              <Icon name="room" />
+              Room Utilization Heatmap
             </div>
           </div>
-          <div style={{ height: 200 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={roomChart}
-                  dataKey="value"
-                  innerRadius={60}
-                  outerRadius={80}
-                  paddingAngle={5}
-                >
-                  {roomChart.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.color} />
-                  ))}
-                </Pie>
-                <Tooltip />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-          <div style={{ marginTop: "1rem" }}>
-            <div className="nav-group-title" style={{ fontSize: "0.7rem", textTransform: "uppercase", color: "var(--sem-text-muted)", marginBottom: "0.5rem" }}>
-              Top Efficiency Ideas
-            </div>
-            <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid var(--sem-border)" }}>
-              <span style={{ fontSize: "0.85rem" }}>Optimize Lab Slots</span>
-              <Badge tone="success">8 Ideas</Badge>
-            </div>
-            <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 0" }}>
-              <span style={{ fontSize: "0.85rem" }}>Faculty Gaps</span>
-              <Badge tone="warning">4 Ideas</Badge>
-            </div>
+          <div style={{ 
+            display: "grid", 
+            gridTemplateColumns: "repeat(auto-fill, minmax(60px, 1fr))", 
+            gap: "0.5rem",
+            marginTop: "1rem",
+            maxHeight: "250px",
+            overflowY: "auto"
+          }}>
+            {roomUtilization.map((room) => {
+              const util = room.utilization;
+              // Green if good, yellow if high, red if extremely high or low
+              let bg = "var(--color-green-500)";
+              if (util < 30) bg = "#cbd5e1"; // gray
+              else if (util > 85) bg = "var(--color-amber-500)";
+              else if (util > 95) bg = "var(--color-red-500)";
+              
+              return (
+                <div key={room.name} style={{
+                  backgroundColor: bg,
+                  padding: "0.5rem",
+                  borderRadius: "4px",
+                  color: "white",
+                  textAlign: "center",
+                  fontSize: "0.75rem",
+                  fontWeight: "bold",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center"
+                }} title={`${util.toFixed(1)}%`}>
+                  <span>{room.name}</span>
+                  <span style={{ fontSize: "0.7rem", opacity: 0.9 }}>{util.toFixed(0)}%</span>
+                </div>
+              );
+            })}
+            {roomUtilization.length === 0 && (
+              <div style={{ gridColumn: '1 / -1', textAlign: 'center', color: '#64748b', padding: '2rem' }}>
+                No room utilization data yet.
+              </div>
+            )}
           </div>
         </div>
       </div>

@@ -13,6 +13,7 @@ const RoomsPage = React.lazy(() => import("./pages/RoomsPage").then(m => ({ defa
 const GroupsPage = React.lazy(() => import("./pages/GroupsPage").then(m => ({ default: m.GroupsPage })));
 const BacklogPage = React.lazy(() => import("./pages/BacklogPage").then(m => ({ default: m.BacklogPage })));
 const GeneratePage = React.lazy(() => import("./pages/GeneratePage").then(m => ({ default: m.GeneratePage })));
+const HistoryPage = React.lazy(() => import("./pages/HistoryPage").then(m => ({ default: m.HistoryPage })));
 const ProgressPage = React.lazy(() => import("./pages/ProgressPage").then(m => ({ default: m.ProgressPage })));
 const SessionPage = React.lazy(() => import("./pages/SessionPage").then(m => ({ default: m.SessionPage })));
 const ResultsLayout = React.lazy(() => import("./pages/results/ResultsLayout").then(m => ({ default: m.ResultsLayout })));
@@ -53,6 +54,7 @@ export default function App() {
               <Route path="/admin/rooms" element={<RoomsPage />} />
               <Route path="/admin/groups" element={<GroupsPage />} />
               <Route path="/admin/backlog" element={<BacklogPage />} />
+              <Route path="/admin/history" element={<HistoryPage />} />
               <Route path="/admin/generate" element={<GeneratePage />} />
               <Route path="/admin/jobs/:jobId/progress" element={<ProgressPage />} />
               <Route path="/admin/jobs/:jobId/results" element={<ResultsLayout />}>
