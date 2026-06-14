@@ -130,9 +130,20 @@ If you want to run the application in a production-like environment (serving the
 
 ---
 
-## 🧠 LLM Integration
+## 🧠 LLM Integration (Local Ollama Setup)
 
-The timetable generation relies on LLM prompt schemas and evaluation scripts included in the repository. When generating a timetable from the admin dashboard, the backend triggers asynchronous jobs that evaluate faculty constraints, parse room availabilities, and run the optimization algorithms. Ensure you have the necessary environment variables (like API keys) if using external LLMs, by creating a `.env` file in the root directory.
+The timetable generation relies on LLM prompt schemas and evaluation scripts to analyze constraints and validate the generated schedules. For privacy and local execution, this project uses **Ollama** instead of external cloud APIs.
+
+To enable the AI features, you must install and run Ollama on your local machine:
+
+1. **Install Ollama**: Download it from [ollama.com](https://ollama.com/) and install it on your computer.
+2. **Download the Model**: Open a terminal and run the following command to download the required model:
+   ```bash
+   ollama pull phi3.5:latest
+   ```
+3. **Run the Application**: As long as the Ollama service is running in the background (typically indicated by the icon in your system tray), the backend will automatically connect to it on `http://localhost:11434`.
+
+*Note: If Ollama is not installed or the model is not found, the backend will gracefully handle the error and generate the timetable using standard algorithmic constraints without crashing.*
 
 ---
 
