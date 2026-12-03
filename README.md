@@ -75,7 +75,10 @@ To run the application with live-reloading, you will need two separate terminal 
 ### Terminal 1: Run the Backend
 
 ```bash
-# Make sure you are in the project root and your virtual environment is active
+# In a fresh demo, seed the database once from the project root:
+python -m nep_timetable_api.seed
+
+# Start the API with your virtual environment active
 uvicorn nep_timetable_api.app:app --host 127.0.0.1 --port 8000 --reload
 ```
 
@@ -107,7 +110,7 @@ Once the application is running, you can log in using the default demo accounts:
 - **Email:** `teacher@demo.local`
 - **Password:** `demo-teacher`
 
-*(Note: Ensure you have initialized the database or seeded it if required by your specific setup script.)*
+Run `python -m nep_timetable_api.seed` once in a fresh local demo before signing in. Set `NEP_JWT_SECRET` and your own account passwords for deployments. On upgrade, faculty logins with exposed or shared legacy passwords require a new password in Faculty Management.
 
 ---
 

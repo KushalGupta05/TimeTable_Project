@@ -47,19 +47,38 @@ def run_generation():
     output_json = "timetable_active_session.json"
     
     try:
-        solution = generator.generate(
-            subjects=snapshot["subjects"],
-            faculty=snapshot["faculty"],
-            rooms=snapshot["rooms"],
-            student_groups=snapshot["student_groups"],
-            programs=snapshot["programs"],
-            backlog_students=snapshot["backlog_students"],
+        from nep_timetable_api.orchestrator import run_refinement_loop
+        # Make dummy existing_entries for now
+        existing_entries = []
+
+        # Make output_dir
+        import uuid
+        output_dir = Path("outputs") / str(uuid.uuid4())
+        output_dir.mkdir(parents=True, exist_ok=True)
+
+        inputs = {
+            "subjects": snapshot["subjects"],
+            "faculty": snapshot["faculty"],
+            "rooms": snapshot["rooms"],
+            "student_groups": snapshot["student_groups"],
+            "programs": snapshot["programs"]
+        }
+
+        solution = run_refinement_loop(
+            generator=generator,
+            inputs=inputs,
             comfort_config=comfort_config,
-            layer1_timeout=300, # 5 minutes
-            output_file=output_xlsx
+            schedule_config=None,
+            existing_entries=existing_entries,
+            target_dept_id=None,
+            layer1_timeout=120,
+            output_dir=output_dir,
+            ollama_url=settings.ollama_url,
+            ollama_model=settings.ollama_model
         )
         
         if solution:
+            generator.finalize_report(solution, output_file=output_xlsx)
             print(f"\nSUCCESS: Timetable generated and saved to {output_xlsx}")
             # Ensure JSON is also saved
             with open(output_json, 'w') as f:

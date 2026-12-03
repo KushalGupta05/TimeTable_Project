@@ -16,6 +16,7 @@ interface SubjectFormValues {
   course_type: string;
   semester: string;
   department_id: string;
+  lab_batches?: number | null;
 }
 
 const defaultValues: SubjectFormValues = {
@@ -25,6 +26,7 @@ const defaultValues: SubjectFormValues = {
   course_type: "Major",
   semester: "",
   department_id: "",
+  lab_batches: null,
 };
 
 export function SubjectsPage() {
@@ -46,6 +48,7 @@ export function SubjectsPage() {
         course_type: editing.course_type,
         semester: editing.semester ?? "",
         department_id: editing.department_id ?? "",
+        lab_batches: editing.lab_batches ?? null,
       });
     } else {
       form.reset(defaultValues);
@@ -98,6 +101,7 @@ export function SubjectsPage() {
       />
 
       <ExcelImportPanel
+        existingCount={subjectsQuery.data?.length}
         kind="subjects"
         title="Bulk Import Subjects"
         description="Use the template to keep names, credits, and course types consistent across the session."
@@ -224,6 +228,12 @@ export function SubjectsPage() {
               <input type="number" {...form.register("lab_credits", { valueAsNumber: true, min: 0 })} />
             </div>
           </div>
+          {(form.watch("lab_credits") || 0) > 0 && (
+            <div className="field">
+              <label>Lab Batches</label>
+              <input type="number" min={1} max={20} placeholder="Use group batch count" {...form.register("lab_batches", { valueAsNumber: true, min: 1 })} />
+            </div>
+          )}
           <div className="field">
             <label>Course Type</label>
             <select {...form.register("course_type")}>

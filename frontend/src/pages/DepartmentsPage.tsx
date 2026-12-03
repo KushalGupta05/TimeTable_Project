@@ -18,6 +18,7 @@ import { formatDateTime, summarizeError } from "../lib/utils";
 interface DepartmentForm {
   name: string;
   code: string;
+  lunch_break_mode: "fixed" | "variable";
 }
 
 export function DepartmentsPage() {
@@ -51,7 +52,7 @@ export function DepartmentsPage() {
 
   function startCreate() {
     setEditingId(null);
-    reset({ name: "", code: "" });
+    reset({ name: "", code: "", lunch_break_mode: "fixed" });
     setDrawerOpen(true);
   }
 
@@ -59,6 +60,7 @@ export function DepartmentsPage() {
     setEditingId(dept.id);
     setValue("name", dept.name);
     setValue("code", dept.code);
+    setValue("lunch_break_mode", dept.lunch_break_mode);
     setDrawerOpen(true);
   }
 
@@ -84,6 +86,7 @@ export function DepartmentsPage() {
                 <tr>
                   <th>Department Name</th>
                   <th>Code</th>
+                  <th>Lunch Mode</th>
                   <th>Created</th>
                   <th style={{ textAlign: "right" }}>Actions</th>
                 </tr>
@@ -96,6 +99,11 @@ export function DepartmentsPage() {
                     </td>
                     <td>
                       <Badge tone="neutral">{dept.code}</Badge>
+                    </td>
+                    <td>
+                      <Badge tone={dept.lunch_break_mode === "variable" ? "info" : "neutral"}>
+                        {dept.lunch_break_mode}
+                      </Badge>
                     </td>
                     <td style={{ fontSize: "0.85rem", color: "var(--color-ink-500)" }}>
                       {formatDateTime(dept.created_at)}
@@ -164,6 +172,13 @@ export function DepartmentsPage() {
               placeholder="e.g. CS"
               style={{ textTransform: "uppercase" }}
             />
+          </div>
+          <div className="field">
+            <label>Lunch Break Mode</label>
+            <select {...register("lunch_break_mode")}>
+              <option value="fixed">Fixed (12:30 PM - 1:30 PM)</option>
+              <option value="variable">Variable (Solver Decides)</option>
+            </select>
           </div>
           {mutation.error ? (
             <div className="form-error-banner">{summarizeError(mutation.error)}</div>

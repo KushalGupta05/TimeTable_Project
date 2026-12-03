@@ -80,6 +80,7 @@ def seed_demo_data(settings: Settings) -> None:
                 "reserved_internship_hours": int(member.get("reserved_internship_hours", 1)),
                 "reserved_project_hours": int(member.get("reserved_project_hours", 1)),
                 "max_hours": member.get("max_hours"),
+                "max_hours_per_day": member.get("max_hours_per_day", 4),
             },
         )
 
@@ -92,6 +93,7 @@ def seed_demo_data(settings: Settings) -> None:
             {
                 "name": room["name"],
                 "room_type": room["type"],
+                "is_oe_room": bool(room.get("is_oe_room", False)),
                 "capacity": int(room["capacity"]),
                 "building": None,
                 "floor": None,

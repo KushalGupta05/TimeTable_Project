@@ -14,6 +14,7 @@ import type {
   Subject,
   TimetableEntry,
 } from "../types";
+import { useAuth } from "../auth";
 import { useWorkspace } from "../workspace";
 
 export function useDepartments() {
@@ -115,10 +116,11 @@ export function useJob(
 }
 
 export function useTimetable(jobId: string | undefined, enabled = true) {
+  const { user } = useAuth();
   const { currentSessionId } = useWorkspace();
   const hasToken = Boolean(getAccessToken());
   return useQuery({
-    queryKey: ["job", currentSessionId, jobId, "timetable"],
+    queryKey: ["job", currentSessionId, jobId, "timetable", user?.tenant_id, user?.id],
     queryFn: () => apiJson<TimetableEntry[]>(`/jobs/${jobId}/timetable`),
     enabled: Boolean(jobId) && enabled && Boolean(currentSessionId) && hasToken,
     staleTime: 5 * 60_000,

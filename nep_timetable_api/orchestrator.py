@@ -50,7 +50,7 @@ def filter_top_rules(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 
     return selected
 
-def score_timetable(solution: list[dict[str, Any]], faculty_capacities: dict[str, int] = None) -> float:
+def score_timetable(solution: list[dict[str, Any]], faculty_capacities: dict[str, int] = None, lunch_slot: int = 3) -> float:
     """
     Simple heuristic score: higher is better.
     Base 1000 - penalties.
@@ -69,7 +69,7 @@ def score_timetable(solution: list[dict[str, Any]], faculty_capacities: dict[str
         temp_path = f.name
         
     try:
-        rules = analyze_timetable(temp_path, faculty_capacities=faculty_capacities)
+        rules = analyze_timetable(temp_path, faculty_capacities=faculty_capacities, lunch_slot=lunch_slot)
         for rule in rules:
             priority = rule.get('priority', 0)
             # Penalize based on critic priority
@@ -109,6 +109,7 @@ def run_refinement_loop(
         rooms=inputs["rooms"],
         student_groups=inputs["student_groups"],
         programs=inputs["programs"],
+        departments=inputs.get("departments", []),
         backlog_students=inputs.get("backlog_students", []),
         comfort_config=comfort_config,
         schedule_config=schedule_config,
@@ -123,8 +124,10 @@ def run_refinement_loop(
         return None
         
     current_solution = candidates[0]
+
     faculty_capacities = {f["name"]: int(f.get("max_hours") or 20) for f in inputs.get("faculty", [])}
-    current_score = score_timetable(current_solution, faculty_capacities=faculty_capacities)
+    lunch_slot = (schedule_config or {}).get("lunch_slot", 3)
+    current_score = score_timetable(current_solution, faculty_capacities=faculty_capacities, lunch_slot=lunch_slot)
     
     # Save Iter 0
     iter_0_path = output_dir / "iter_0.json"
@@ -133,6 +136,7 @@ def run_refinement_loop(
         
     print(f"[ITER 0] Base Score: {current_score}")
     
+    best_solver = generator.last_solver
     previous_solution = current_solution
     previous_score = current_score
     
@@ -141,7 +145,7 @@ def run_refinement_loop(
     for iteration in range(1, 4):
         # 1. Run Critic on previous result
         prev_path = output_dir / f"iter_{iteration-1}.json"
-        rules = analyze_timetable(str(prev_path), faculty_capacities=faculty_capacities)
+        rules = analyze_timetable(str(prev_path), faculty_capacities=faculty_capacities, lunch_slot=lunch_slot)
         
         critical = [r for r in rules if r.get('priority', 0) >= 50]
         print(f"[ITER {iteration}] {len(critical)} critical issues found")
@@ -163,6 +167,12 @@ def run_refinement_loop(
         merged_rules = filter_top_rules(top_rules + advisor_rules)
         
         accumulated_rules.extend(merged_rules)
+        # Cap rules to prevent death spiral
+        MAX_RULES = 5
+        if len(accumulated_rules) > MAX_RULES:
+            # Keep the newest rules (which address the current iteration's critical issues)
+            accumulated_rules = accumulated_rules[-MAX_RULES:]
+
         print(f"[ITER {iteration}] Injecting {len(accumulated_rules)} accumulated rules")
         
         # 3. Generate with feedback
@@ -172,6 +182,7 @@ def run_refinement_loop(
             rooms=inputs["rooms"],
             student_groups=inputs["student_groups"],
             programs=inputs["programs"],
+            departments=inputs.get("departments", []),
             backlog_students=inputs.get("backlog_students", []),
             comfort_config=comfort_config,
             schedule_config=schedule_config,
@@ -188,7 +199,7 @@ def run_refinement_loop(
             
         new_sol = new_candidates[0]
         
-        new_score = score_timetable(new_sol, faculty_capacities=faculty_capacities)
+        new_score = score_timetable(new_sol, faculty_capacities=faculty_capacities, lunch_slot=lunch_slot)
         print(f"[ITER {iteration}] Score: {previous_score} -> {new_score} ({'+' if new_score >= previous_score else ''}{new_score - previous_score})")
         
         if new_score < previous_score:
@@ -197,6 +208,7 @@ def run_refinement_loop(
             break
         else:
             print(f"[ITER {iteration}] Improved! [YES]")
+            best_solver = generator.last_solver
             previous_solution = new_sol
             previous_score = new_score
             
@@ -205,4 +217,5 @@ def run_refinement_loop(
             with open(iter_path, "w") as f:
                 json.dump(new_sol, f, indent=2)
                 
+    generator.last_solver = best_solver
     return previous_solution

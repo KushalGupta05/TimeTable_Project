@@ -12,7 +12,7 @@ from threading import Lock
 from typing import Any
 import asyncio
 
-from nep_timetable_generator import FACULTY_TYPE_LIMITS, ThreeLayerTimetableGenerator
+from nep_timetable_generator import FACULTY_TYPE_LIMITS, ThreeLayerTimetableGenerator, lab_batch_count
 
 from .analytics import build_analytics
 from .config import Settings
@@ -179,12 +179,14 @@ class JobRunner:
                         # We extract them to generate 3 diverse candidates using the improved constraints.
                         best_rules = getattr(generator.last_solver, 'feedback_rules', []) if generator.last_solver else []
                         
+                        refined_solver = generator.last_solver
                         candidates = generator.generate_candidates(
                             subjects=inputs["subjects"],
                             faculty=inputs["faculty"],
                             rooms=inputs["rooms"],
                             student_groups=inputs["student_groups"],
                             programs=inputs["programs"],
+                            departments=inputs.get("departments", []),
                             backlog_students=inputs.get("backlog_students", []),
                             comfort_config=comfort_config,
                             schedule_config=schedule_config,
@@ -194,10 +196,11 @@ class JobRunner:
                             num_candidates=3,
                             feedback_rules=best_rules
                         )
-                        
+
                         if not candidates:
                             # Fallback to the single refined solution
                             solution = best_refined_solution
+                            generator.last_solver = refined_solver
                             print("Candidate generation failed, falling back to refined solution.")
                         elif len(candidates) == 1:
                             solution = candidates[0]
@@ -209,7 +212,8 @@ class JobRunner:
                             print(f"Asking LLM to evaluate {len(candidates)} variants for {len(inputs['student_groups'])} groups...")
                             evaluator = LLMEvaluator(
                                 ollama_url=self.settings.ollama_url,
-                                model=self.settings.ollama_model
+                                model=self.settings.ollama_model,
+                                days=(schedule_config or {}).get("days"),
                             )
                             
                             # Pre-compute global faculty overloads for each candidate
@@ -231,21 +235,14 @@ class JobRunner:
                             for group in inputs["student_groups"]:
                                 name = group["name"]
                                 groups_data[name] = [
-                                    [e for e in cand if e["group"] == name]
+                                    [e for e in cand if name in e.get("groups", [e["group"]])]
                                     for cand in candidates
                                 ]
                             
-                            try:
-                                loop = asyncio.get_event_loop()
-                            except RuntimeError:
-                                loop = asyncio.new_event_loop()
-                                asyncio.set_event_loop(loop)
-                            
-                            if loop.is_running():
-                                votes = loop.run_until_complete(evaluator.evaluate_all_groups(groups_data, active_session_id=active_session_id, global_overloads=global_overloads))
-                            else:
-                                votes = asyncio.run(evaluator.evaluate_all_groups(groups_data, active_session_id=active_session_id, global_overloads=global_overloads))
-                            
+                            votes = asyncio.run(evaluator.evaluate_all_groups(
+                                groups_data, active_session_id=active_session_id, global_overloads=global_overloads
+                            ))
+
                             vote_counts = [0] * len(candidates)
                             for group_name, vote in votes.items():
                                 vote_counts[vote.best] += 1
@@ -260,7 +257,7 @@ class JobRunner:
                                 generator.last_solver = generator.candidate_solvers[winner_idx]
 
                         generator.last_run_stats = generator.last_solver.solver_stats if generator.last_solver else {}
-                    generator.finalize_report(solution, output_file=str(xlsx_path))
+                        generator.finalize_report(solution, output_file=str(xlsx_path))
 
                 solver_stats = generator.last_run_stats or {}
                 warnings = list(solver_stats.get("backlog_warnings") or [])
@@ -280,6 +277,7 @@ class JobRunner:
                         solver_stats=solver_stats,
                         backlog_targets=last_solver.backlog_targets if last_solver else [],
                         backlog_warnings=warnings,
+                        schedule_config=schedule_config,
                     )
                     complete_job(
                         self.settings,
@@ -326,17 +324,8 @@ class JobRunner:
                             "last_constraint": "Parallel labs"
                         }
                         
-                        try:
-                            loop = asyncio.get_event_loop()
-                        except RuntimeError:
-                            loop = asyncio.new_event_loop()
-                            asyncio.set_event_loop(loop)
-                        
-                        if loop.is_running():
-                            explanation = loop.run_until_complete(explainer.explain(context))
-                        else:
-                            explanation = asyncio.run(explainer.explain(context))
-                        
+                        explanation = asyncio.run(explainer.explain(context))
+
                         if explanation:
                             infeasibility_reason = json.dumps(explanation)
                             print(f"[INFEASIBLE DIAGNOSIS] {explanation.get('likely_cause')}")
@@ -420,21 +409,14 @@ def validate_snapshot_for_generation(snapshot: dict[str, Any]) -> list[str]:
         if not any(room["capacity"] >= group["size"] for room in theory_rooms):
             errors.append(f"No theory room can hold {group['name']} ({group['size']} students).")
 
-        num_batches = max(int(group.get("num_batches") or 1), 1)
-        batch_size = math.ceil(int(group["size"]) / num_batches)
-        lab_subject_count = sum(
-            1
-            for name in group.get("subjects", [])
-            if subject_by_name.get(name, {}).get("lab_credits", 0) > 0
-        )
-        compatible_lab_rooms = [
-            room for room in lab_rooms if room["capacity"] >= batch_size
-        ]
-        if lab_subject_count and not compatible_lab_rooms:
-            errors.append(
-                f"No lab room can hold a {group['name']} practical batch ({batch_size} students)."
-            )
-        required_parallel_labs = min(num_batches, lab_subject_count)
+        labs = [subject_by_name[name] for name in group.get("subjects", [])
+                if name in subject_by_name and subject_by_name[name]["lab_credits"]]
+        sizes = [math.ceil(group["size"] / lab_batch_count(group, subject)) for subject in labs]
+        for size in sorted(set(sizes)):
+            if not any(room["capacity"] >= size for room in lab_rooms):
+                errors.append(f"No lab room can hold a {group['name']} practical batch ({size} students).")
+        required_parallel_labs = min(len(labs), max((lab_batch_count(group, s) for s in labs), default=0))
+        compatible_lab_rooms = [room for room in lab_rooms if sizes and room["capacity"] >= min(sizes)]
         if required_parallel_labs and len(compatible_lab_rooms) < required_parallel_labs:
             errors.append(
                 f"{group['name']} needs {required_parallel_labs} parallel lab rooms for its "
@@ -449,6 +431,7 @@ def validate_snapshot_for_generation(snapshot: dict[str, Any]) -> list[str]:
             theory_credits = int(subject.get("credits", 0))
             lab_credits = int(subject.get("lab_credits", 0))
             total_theory_hours += theory_credits
+            num_batches = lab_batch_count(group, subject)
             total_lab_hours += lab_credits * num_batches * 2
             total_requested_workload += theory_credits + (lab_credits * num_batches * 2)
             cohort_hours += theory_credits + (lab_credits * 2)
@@ -477,7 +460,7 @@ def validate_snapshot_for_generation(snapshot: dict[str, Any]) -> list[str]:
             if subject_name not in group.get("subjects", []):
                 continue
             subject = subject_by_name[subject_name]
-            num_batches = max(int(group.get("num_batches") or 1), 1)
+            num_batches = lab_batch_count(group, subject)
             subject_workload += int(subject.get("credits", 0))
             subject_workload += int(subject.get("lab_credits", 0)) * num_batches * 2
         qualified_capacity = sum(_faculty_effective_capacity(member) for member in qualified_faculty)

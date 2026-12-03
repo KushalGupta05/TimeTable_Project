@@ -100,6 +100,7 @@ export function GroupsPage() {
       />
 
       <ExcelImportPanel
+        existingCount={groupsQuery.data?.length}
         kind="student_groups"
         title="Bulk Import Student Groups"
         description="Upload the group workbook once the subject catalog is ready for this session."
@@ -126,19 +127,13 @@ export function GroupsPage() {
               (groupsQuery.data ?? []).map((group) => (
                 <button
                   key={group.id}
-                  className={`group-card ${selectedGroup?.id === group.id ? "group-card-active" : ""}`}
+                  className={`group-card ${selectedId === group.id ? "selected" : ""}`}
                   onClick={() => setSelectedId(group.id)}
                 >
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-                    <strong>{group.name}</strong>
-                    <Badge tone="neutral">
-                      {departments?.find((d) => d.id === group.department_id)?.code ?? "GLOBAL"}
-                    </Badge>
-                  </div>
+                  <div className="group-card-title">{group.name}</div>
                   <span>{group.program}</span>
                   <div className="group-card-meta">
                     <Badge tone="info">{group.size} students</Badge>
-                    <Badge tone="warning">{group.num_batches} batches</Badge>
                   </div>
                 </button>
               ))
@@ -153,7 +148,7 @@ export function GroupsPage() {
                 <div>
                   <h3>{selectedGroup.name}</h3>
                   <p className="muted">
-                    {selectedGroup.program} | {selectedGroup.size} students | {selectedGroup.num_batches} batches
+                    {selectedGroup.program} | {selectedGroup.size} students
                   </p>
                 </div>
                 <div className="action-row">
@@ -171,7 +166,7 @@ export function GroupsPage() {
                 <Badge tone="warning">
                   {selectedGroup.subjects.reduce((sum, subjectName) => {
                     const subject = subjectsQuery.data?.find((item) => item.name === subjectName);
-                    return sum + (subject?.credits ?? 0) + (subject?.lab_credits ?? 0) * selectedGroup.num_batches;
+                    return sum + (subject?.credits ?? 0) + (subject?.lab_credits ?? 0) * (subject?.lab_batches ?? selectedGroup.num_batches);
                   }, 0)} weekly session units
                 </Badge>
               </div>
@@ -258,12 +253,12 @@ export function GroupsPage() {
           </div>
           <div className="form-grid">
             <div className="field">
-              <label>Total Students</label>
-              <input type="number" {...form.register("size", { valueAsNumber: true })} />
+              <label htmlFor="group-batches">Default lab batches</label>
+              <input id="group-batches" type="number" min={1} max={20} {...form.register("num_batches", { required: true, valueAsNumber: true })} />
             </div>
             <div className="field">
-              <label>Number of Batches</label>
-              <input type="number" {...form.register("num_batches", { valueAsNumber: true })} />
+              <label>Total Students</label>
+              <input type="number" {...form.register("size", { valueAsNumber: true })} />
             </div>
           </div>
           <Controller

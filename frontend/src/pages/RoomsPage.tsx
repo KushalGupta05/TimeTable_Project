@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { apiJson } from "../lib/api";
 import { ExcelImportPanel } from "../components/ExcelImportPanel";
-import { useDepartments, useLatestCompletedJob, useAnalytics, useRooms } from "../hooks/useData";
+import { useDepartments, useLatestCompletedJob, useAnalytics, useRooms, useSubjects } from "../hooks/useData";
 import type { Room } from "../types";
 import { Badge, Button, Card, Drawer, Icon, PageHeader, SearchableMultiSelect } from "../components/ui";
 import { summarizeError } from "../lib/utils";
@@ -17,6 +17,9 @@ interface RoomFormValues {
   building: string;
   floor: string;
   departments: string[];
+  assigned_subjects: string[];
+  assigned_groups: string[];
+  is_oe_room: boolean;
 }
 
 const defaultValues: RoomFormValues = {
@@ -26,12 +29,16 @@ const defaultValues: RoomFormValues = {
   building: "",
   floor: "",
   departments: [],
+  assigned_subjects: [],
+  assigned_groups: [],
+  is_oe_room: false,
 };
 
 export function RoomsPage() {
   const queryClient = useQueryClient();
   const roomsQuery = useRooms();
   const { data: departments } = useDepartments();
+  const { data: subjectsData } = useSubjects();
   const latestCompleted = useLatestCompletedJob();
   const analyticsQuery = useAnalytics(latestCompleted.latestCompleted?.id, Boolean(latestCompleted.latestCompleted));
   const [search, setSearch] = useState("");
@@ -49,6 +56,9 @@ export function RoomsPage() {
         building: editing.building ?? "",
         floor: editing.floor ?? "",
         departments: editing.departments ?? [],
+        assigned_subjects: editing.assigned_subjects ?? [],
+        assigned_groups: editing.assigned_groups ?? [],
+        is_oe_room: editing.is_oe_room ?? false,
       });
     } else {
       form.reset(defaultValues);
@@ -106,6 +116,7 @@ export function RoomsPage() {
       />
 
       <ExcelImportPanel
+        existingCount={roomsQuery.data?.length}
         kind="rooms"
         title="Bulk Import Rooms"
         description="Use the room template to upload theory, lab, and mixed rooms without hand-entering every record."
@@ -252,6 +263,32 @@ export function RoomsPage() {
               />
             )}
           />
+          <Controller
+            control={form.control}
+            name="assigned_subjects"
+            render={({ field }) => {
+              const subjectOptions = (subjectsData ?? []).map((s) => {
+                const dept = departments?.find((d) => d.id === s.department_id);
+                return {
+                  value: s.name,
+                  label: dept ? `${s.name} (${dept.code})` : s.name,
+                };
+              });
+              return (
+                <SearchableMultiSelect
+                  label="Assigned Subjects (Strict Lab Assignment)"
+                  options={subjectOptions}
+                  value={field.value}
+                  onChange={field.onChange}
+                  placeholder="Select subjects..."
+                />
+              );
+            }}
+          />
+          <div className="field" style={{ flexDirection: "row", alignItems: "center", gap: "0.5rem" }}>
+            <input type="checkbox" id="is_oe_room" {...form.register("is_oe_room")} />
+            <label htmlFor="is_oe_room" style={{ margin: 0 }}>Open Elective (OE) Room</label>
+          </div>
           {mutation.error ? <div className="form-error-banner">{summarizeError(mutation.error)}</div> : null}
         </form>
       </Drawer>

@@ -35,6 +35,7 @@ export interface Department {
   code: string;
   created_at: string;
   updated_at: string;
+  lunch_break_mode?: "fixed" | "variable";
 }
 
 export interface Subject {
@@ -47,6 +48,7 @@ export interface Subject {
   lab_credits: number;
   course_type: string;
   semester?: string | null;
+  lab_batches?: number | null;
 }
 
 export interface Faculty {
@@ -73,6 +75,9 @@ export interface Room {
   building?: string | null;
   floor?: string | null;
   departments: string[];
+  assigned_subjects: string[];
+  assigned_groups: string[];
+  is_oe_room?: boolean;
 }
 
 export interface StudentGroup {
@@ -116,7 +121,14 @@ export interface SolverStats {
   [key: string]: unknown;
 }
 
+export interface ScheduleConfig {
+  days: string[];
+  time_labels: string[];
+  lunch_slot: number;
+}
+
 export interface JobOut {
+  schedule_config?: ScheduleConfig | null;
   id: string;
   tenant_id: string;
   session_id: string;
@@ -139,7 +151,7 @@ export interface ImportSummary {
 }
 
 export interface TimetableEntry {
-  session_id: number;
+  session_id: number | string;
   subject: string;
   type: "Theory" | "Lab";
   course_type: string;

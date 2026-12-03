@@ -2,21 +2,10 @@
 setlocal
 
 set "ROOT=%~dp0"
-set "PYTHON_EXE=C:\Users\HP\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe"
-
 cd /d "%ROOT%"
+set "PYTHON_EXE=python"
+if exist ".venv\Scripts\python.exe" set "PYTHON_EXE=%ROOT%.venv\Scripts\python.exe"
 
-if not exist "%PYTHON_EXE%" (
-  echo.
-  echo ERROR: Bundled Python runtime not found.
-  echo Expected:
-  echo %PYTHON_EXE%
-  echo.
-  echo Open README.md for manual setup instructions.
-  exit /b 1
-)
-
-echo.
 echo Starting backend...
 echo URL: http://127.0.0.1:8000
 echo API docs: http://127.0.0.1:8000/docs

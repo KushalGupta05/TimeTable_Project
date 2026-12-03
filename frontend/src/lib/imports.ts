@@ -63,7 +63,7 @@ export async function parseImportWorkbook(kind: ImportKind, file: File): Promise
   const sheet = workbook.Sheets[firstSheet];
   const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "" });
   if (!rows.length) {
-    return [];
+    throw new Error("The workbook contains no data rows.");
   }
   if (kind === "subjects") {
     return rows.map((row) => ({
@@ -71,6 +71,7 @@ export async function parseImportWorkbook(kind: ImportKind, file: File): Promise
       credits: asNumber(headerValue(row, "Theory Credits", "Credits"), 0),
       lab_credits: asNumber(headerValue(row, "Lab Credits", "Lab Credits"), 0),
       course_type: asText(headerValue(row, "Course Type")) || "Major",
+      lab_batches: asOptionalText(headerValue(row, "Lab Batches")) ? asNumber(headerValue(row, "Lab Batches")) : null,
       semester: asOptionalText(headerValue(row, "Semester")),
       department_id: asOptionalText(headerValue(row, "Department", "Dept")),
     }));

@@ -1,5 +1,7 @@
-import type { BacklogSupportRow, TimetableEntry } from "../types";
+import type { BacklogSupportRow, ScheduleConfig, TimetableEntry } from "../types";
 import { DAYS, TIME_LABELS } from "./utils";
+
+export const defaultCalendar: ScheduleConfig = { days: DAYS, time_labels: TIME_LABELS, lunch_slot: 3 };
 
 export interface GridCell {
   entries?: TimetableEntry[];
@@ -8,17 +10,13 @@ export interface GridCell {
   lunch?: boolean;
 }
 
-export function buildGrid(entries: TimetableEntry[]): GridCell[][] {
-  const matrix: GridCell[][] = Array.from({ length: TIME_LABELS.length }, () =>
-    Array.from({ length: DAYS.length }, () => ({}) as GridCell),
+export function buildGrid(entries: TimetableEntry[], calendar = defaultCalendar): GridCell[][] {
+  const matrix: GridCell[][] = Array.from({ length: calendar.time_labels.length }, () =>
+    Array.from({ length: calendar.days.length }, () => ({}) as GridCell),
   );
 
-  for (let slot = 0; slot < TIME_LABELS.length; slot += 1) {
-    matrix[slot][0] = matrix[slot][0];
-  }
-
-  for (let day = 0; day < DAYS.length; day += 1) {
-    matrix[3][day] = { lunch: true };
+  for (let day = 0; day < calendar.days.length; day += 1) {
+    matrix[calendar.lunch_slot][day] = { lunch: true };
   }
 
   const sorted = [...entries].sort((a, b) => {
@@ -28,7 +26,7 @@ export function buildGrid(entries: TimetableEntry[]): GridCell[][] {
     return a.start_slot - b.start_slot;
   });
 
-  for (let day = 0; day < DAYS.length; day += 1) {
+  for (let day = 0; day < calendar.days.length; day += 1) {
     const dayEntries = sorted.filter((e) => e.day === day);
 
     let currentCluster: TimetableEntry[] = [];
@@ -52,9 +50,7 @@ export function buildGrid(entries: TimetableEntry[]): GridCell[][] {
             rowSpan: clusterEnd - clusterStart,
           };
           for (let slot = clusterStart + 1; slot < clusterEnd; slot += 1) {
-            if (slot !== 3) {
-              matrix[slot][day] = { skip: true };
-            }
+            matrix[slot][day] = { skip: true };
           }
 
           // Start new cluster
@@ -71,9 +67,7 @@ export function buildGrid(entries: TimetableEntry[]): GridCell[][] {
         rowSpan: clusterEnd - clusterStart,
       };
       for (let slot = clusterStart + 1; slot < clusterEnd; slot += 1) {
-        if (slot !== 3) {
-          matrix[slot][day] = { skip: true };
-        }
+        matrix[slot][day] = { skip: true };
       }
     }
   }
@@ -84,7 +78,7 @@ export function buildGrid(entries: TimetableEntry[]): GridCell[][] {
 export function sectionEntries(
   entries: TimetableEntry[],
   group: string,
-  batchMode: "full" | "batch-1" | "batch-2" | "batch-3",
+  batchMode: string,
 ): TimetableEntry[] {
   return entries.filter((entry) => {
     // Primary match: exact group name
@@ -116,7 +110,7 @@ export function roomEntries(entries: TimetableEntry[], room: string): TimetableE
 }
 
 export function groupsFromEntries(entries: TimetableEntry[]): string[] {
-  return Array.from(new Set(entries.map((entry) => entry.group)))
+  return Array.from(new Set(entries.flatMap((entry) => entry.groups ?? [entry.group])))
     .filter((g) => !g.includes("_OE"))  // Exclude synthetic OE placeholder groups
     .sort();
 }
@@ -125,8 +119,8 @@ export function facultyFromEntries(entries: TimetableEntry[]): string[] {
   return Array.from(new Set(entries.map((entry) => entry.faculty))).sort();
 }
 
-export function roomHeatmap(entries: TimetableEntry[], room: string): Array<Array<TimetableEntry | null>> {
-  const grid = Array.from({ length: DAYS.length }, () => Array.from({ length: TIME_LABELS.length }, () => null as TimetableEntry | null));
+export function roomHeatmap(entries: TimetableEntry[], room: string, calendar = defaultCalendar): Array<Array<TimetableEntry | null>> {
+  const grid = Array.from({ length: calendar.days.length }, () => Array.from({ length: calendar.time_labels.length }, () => null as TimetableEntry | null));
   for (const entry of entries) {
     if (entry.room !== room) {
       continue;
@@ -164,7 +158,7 @@ export function latestClashDetail(
         currentEntry.start_slot < backlogEntry.end_slot &&
         backlogEntry.start_slot < currentEntry.end_slot
       ) {
-        clashLabel = `${DAYS[currentEntry.day]} ${TIME_LABELS[currentEntry.start_slot]}`;
+        clashLabel = `${currentEntry.day_name} ${currentEntry.time}`;
         return { current, backlog, clashLabel };
       }
     }

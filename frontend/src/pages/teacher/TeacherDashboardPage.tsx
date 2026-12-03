@@ -6,7 +6,7 @@ import { useAuth } from "../../auth";
 import { ScheduleStrip, TimetableGrid } from "../../components/timetable";
 import { Badge, Button, Card, EmptyState, Icon, PageHeader, StatCard } from "../../components/ui";
 import { useJobs, useTimetable } from "../../hooks/useData";
-import { DAYS, statusTone } from "../../lib/utils";
+import { statusTone } from "../../lib/utils";
 
 const TEAL_SEGMENTS = ["#0f766e", "#14b8a6", "#99f6e4"];
 
@@ -18,8 +18,8 @@ export function TeacherDashboardPage() {
   const timetableQuery = useTimetable(latestCompleted?.id, Boolean(latestCompleted));
 
   const entries = timetableQuery.data ?? [];
-  const todayName = DAYS[new Date().getDay() - 1] ?? DAYS[0];
-  const todayEntries = entries.filter((entry) => entry.day_name === todayName);
+  const todayName = new Date().toLocaleDateString("en-US", { weekday: "long" });
+  const todayEntries = entries.filter((entry) => entry.day_name.slice(0, 3).toLowerCase() === todayName.slice(0, 3).toLowerCase());
 
   const subjectBreakdown = useMemo(() => {
     const map = new Map<string, number>();
@@ -150,11 +150,11 @@ export function TeacherDashboardPage() {
             Full View
           </Button>
         </div>
-        <ScheduleStrip label="My week" entries={entries} />
+        <ScheduleStrip calendar={latestCompleted?.schedule_config ?? undefined} label="My week" entries={entries} />
       </Card>
 
       <Card>
-        <TimetableGrid
+        <TimetableGrid calendar={latestCompleted?.schedule_config ?? undefined}
           title="This Week"
           entries={entries}
           subtitleForEntry={(entry) => `${entry.group} | ${entry.type}`}

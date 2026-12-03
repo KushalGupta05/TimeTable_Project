@@ -40,7 +40,7 @@ export function TeacherTimetablePage() {
       ) : (
         grouped.map(([group, groupEntries]) => (
           <Card key={group}>
-            <TimetableGrid
+            <TimetableGrid calendar={latestCompleted?.schedule_config ?? undefined}
               title={group}
               entries={groupEntries}
               subtitleForEntry={(entry) => `${entry.subject} | ${entry.room}`}

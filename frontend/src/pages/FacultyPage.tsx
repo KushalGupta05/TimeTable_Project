@@ -13,6 +13,7 @@ interface FacultyFormValues {
   name: string;
   designation: string;
   email: string;
+  password: string;
   qualified_subjects: string[];
   departments: string[];
   reserved_internship_hours: number;
@@ -24,6 +25,7 @@ const defaultValues: FacultyFormValues = {
   name: "",
   designation: "Assistant Professor",
   email: "",
+  password: "",
   qualified_subjects: [],
   departments: [],
   reserved_internship_hours: 1,
@@ -50,6 +52,7 @@ export function FacultyPage() {
         name: editing.name,
         designation: editing.designation,
         email: editing.email ?? "",
+        password: "",
         qualified_subjects: editing.qualified_subjects,
         departments: editing.departments ?? [],
         reserved_internship_hours: editing.reserved_internship_hours,
@@ -82,6 +85,7 @@ export function FacultyPage() {
         body: JSON.stringify({
           ...values,
           email: values.email || null,
+          password: values.password || undefined,
           max_hours: values.max_hours || null,
         }),
       }),
@@ -115,6 +119,7 @@ export function FacultyPage() {
       />
 
       <ExcelImportPanel
+        existingCount={facultyQuery.data?.length}
         kind="faculty"
         title="Bulk Import Faculty"
         description="Upload the faculty template to sync qualifications and create teacher logins for rows that include email."
@@ -235,6 +240,11 @@ export function FacultyPage() {
             <input type="email" {...form.register("email")} placeholder="teacher@college.edu" />
           </div>
           <div className="field">
+            <label htmlFor="faculty-password">Set teacher login password</label>
+            <input id="faculty-password" type="password" autoComplete="new-password" maxLength={128} {...form.register("password")} />
+            <small>Enter a new password to enable or reset this teacher’s login.</small>
+          </div>
+          <div className="field">
             <label>Designation</label>
             <select {...form.register("designation")}>
               {["Professor", "Associate Professor", "Assistant Professor", "Guest Faculty"].map((option) => (
@@ -249,7 +259,7 @@ export function FacultyPage() {
               <SearchableMultiSelect
                 label="Authorized Departments (Shared Access)"
                 options={(departments ?? []).map((d) => ({ value: d.id, label: `${d.name} (${d.code})` }))}
-                value={field.value}
+                value={field.value || []}
                 onChange={field.onChange}
                 placeholder="Tag departments..."
               />
@@ -262,7 +272,7 @@ export function FacultyPage() {
               <SearchableMultiSelect
                 label="Qualified Subjects"
                 options={(subjectsQuery.data ?? []).map((subject) => ({ value: subject.name, label: subject.name }))}
-                value={field.value}
+                value={field.value || []}
                 onChange={field.onChange}
               />
             )}

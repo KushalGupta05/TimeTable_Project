@@ -23,16 +23,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             seed_demo_data(app_settings)
         if app_settings.uses_default_secret:
             print("WARNING: NEP_JWT_SECRET is using the local development default.")
-        if app_settings.uses_default_demo_password:
-            print(
-                "Local demo admin credentials: "
-                f"{app_settings.demo_admin_email} / {app_settings.demo_admin_password}"
-            )
-        if app_settings.uses_default_teacher_password:
-            print(
-                "Local demo teacher credentials: "
-                f"{app_settings.demo_teacher_email} / {app_settings.demo_teacher_password}"
-            )
         mark_running_jobs_failed(app_settings)
         runner = JobRunner(app_settings)
         app.state.settings = app_settings

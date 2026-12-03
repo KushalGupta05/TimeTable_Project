@@ -19,7 +19,7 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
+/lib/
 lib64/
 parts/
 sdist/
@@ -42,7 +42,10 @@ yarn-error.log*
 
 # Databases
 *.db
+*.sqlite
 *.sqlite3
+*.db-wal
+*.db-shm
 nep_timetable.db
 nep_timetable_alpha.db
 

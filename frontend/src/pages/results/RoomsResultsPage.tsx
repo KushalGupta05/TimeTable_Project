@@ -5,7 +5,7 @@ import { RoomHeatmapCard } from "../../components/timetable";
 import { useResultsData } from "./ResultsLayout";
 
 export function RoomsResultsPage() {
-  const { entries, analytics } = useResultsData();
+  const { job, entries, analytics } = useResultsData();
   const topRooms = useMemo(
     () => analytics.room_utilization.slice().sort((left, right) => right.utilization_percent - left.utilization_percent),
     [analytics.room_utilization],
@@ -53,7 +53,7 @@ export function RoomsResultsPage() {
         </div>
         <div className="heatmap-card-grid">
           {topRooms.map((room) => (
-            <RoomHeatmapCard key={room.room} room={room.room} entries={entries} />
+            <RoomHeatmapCard calendar={job.schedule_config ?? undefined} key={room.room} room={room.room} entries={entries} />
           ))}
         </div>
       </Card>

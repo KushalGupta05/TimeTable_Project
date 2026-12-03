@@ -12,15 +12,17 @@ export function ExcelImportPanel({
   title,
   description,
   invalidateKeys,
+  existingCount,
 }: {
   kind: ImportKind;
   title: string;
   description: string;
   invalidateKeys: string[];
+  existingCount: number | undefined;
 }) {
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [mode, setMode] = useState<"append" | "replace">("replace");
+  const [mode, setMode] = useState<"append" | "replace">("append");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [rowCount, setRowCount] = useState<number | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -31,6 +33,7 @@ export function ExcelImportPanel({
         throw new Error("Choose an Excel file first.");
       }
       const rows = await parseImportWorkbook(kind, selectedFile);
+      if (!rows.length) throw new Error("The workbook contains no data rows.");
       setRowCount(rows.length);
       return apiJson<ImportSummary>(`/imports/${kind}`, {
         method: "POST",
@@ -70,6 +73,7 @@ export function ExcelImportPanel({
               </select>
             </div>
             <div className="field">
+              {mode === "replace" && <p role="status">This import replaces all {existingCount ?? "existing"} records of this type in the selected session.</p>}
               <label>Workbook</label>
               <input
                 ref={fileInputRef}

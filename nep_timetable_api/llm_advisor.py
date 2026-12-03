@@ -1,5 +1,5 @@
 import json
-import requests
+import httpx
 from typing import Dict, Any, List
 
 class LLMAdvisor:
@@ -11,14 +11,14 @@ class LLMAdvisor:
         """
         Builds a human-readable summary of the top critic issues for the LLM.
         """
+        days = {entry["day"]: entry["day_name"] for entry in previous_solution}
         summary = ""
         for i, issue in enumerate(critical_issues[:5]):  # Only ask about top 5 to keep context small
             r_type = issue.get("type")
             group = issue.get("group")
             day_idx = issue.get("day")
-            days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
-            day = days[day_idx] if 0 <= day_idx < 5 else f"Day {day_idx}"
-            
+            day = days.get(day_idx, f"Day {day_idx}")
+
             if r_type == "WASTED_DAY":
                 summary += f"{i+1}. WASTED DAY: {group} on {day} — students come only for a short lab block. No other classes that day.\n"
             elif r_type == "CRITICAL_GAP":
@@ -58,7 +58,7 @@ Reply ONLY with a JSON array in this exact format:
         for attempt in range(max_retries):
             try:
                 # Increased timeout to 180s to prevent premature failure, and added retries
-                resp = requests.post(self.url, json={
+                resp = httpx.post(self.url, json={
                     "model": self.model,
                     "prompt": prompt,
                     "stream": False,

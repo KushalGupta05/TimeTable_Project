@@ -1,8 +1,8 @@
 import { useState, useEffect, type ReactNode } from "react";
 
-import type { TimetableEntry } from "../types";
-import { buildGrid, roomHeatmap } from "../lib/timetable";
-import { DAYS, TIME_LABELS, cls } from "../lib/utils";
+import type { TimetableEntry, ScheduleConfig } from "../types";
+import { buildGrid, defaultCalendar, roomHeatmap } from "../lib/timetable";
+import { cls } from "../lib/utils";
 
 // Helper for subject colors
 function stringToColor(str: string, isLab: boolean) {
@@ -51,16 +51,18 @@ function EntryModal({ entry, onClose }: { entry: TimetableEntry, onClose: () => 
 
 export function TimetableGrid({
   entries,
+  calendar = defaultCalendar,
   title,
   subtitleForEntry,
 }: {
   entries: TimetableEntry[];
+  calendar?: ScheduleConfig;
   title?: string;
   subtitleForEntry: (entry: TimetableEntry) => ReactNode;
 }) {
   const [hoveredSubject, setHoveredSubject] = useState<string | null>(null);
   const [selectedEntry, setSelectedEntry] = useState<TimetableEntry | null>(null);
-  const grid = buildGrid(entries);
+  const grid = buildGrid(entries, calendar);
 
   return (
     <div className="timetable-wrap">
@@ -70,18 +72,18 @@ export function TimetableGrid({
           <thead>
             <tr>
               <th>Time</th>
-              {DAYS.map((day) => (
+              {calendar.days.map((day) => (
                 <th key={day}>{day}</th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {TIME_LABELS.map((label, slot) => (
+            {calendar.time_labels.map((label, slot) => (
               <tr key={label}>
                 <th className="time-label">
                   <span>{label}</span>
                 </th>
-                {DAYS.map((day, dayIndex) => {
+                {calendar.days.map((day, dayIndex) => {
                   const cell = grid[slot][dayIndex];
                   if (cell.skip) {
                     return null;
@@ -155,23 +157,27 @@ export function TimetableGrid({
 export function RoomHeatmapCard({
   room,
   entries,
+  calendar = defaultCalendar,
 }: {
   room: string;
   entries: TimetableEntry[];
+  calendar?: ScheduleConfig;
 }) {
-  const heatmap = roomHeatmap(entries, room);
+  const heatmap = roomHeatmap(entries, room, calendar);
 
   return (
     <div className="heatmap-card">
       <div className="heatmap-title">{room}</div>
-      <div className="heatmap-grid">
-        {DAYS.map((day) => (
+      <div className="heatmap-grid" style={{ gridTemplateColumns: "repeat(" + calendar.days.length + ", 1fr)" }}>
+        {calendar.days.map((day) => (
           <div key={day} className="heatmap-day-label">
             {day.slice(0, 3)}
           </div>
         ))}
-        {heatmap.flatMap((dayEntries, dayIndex) =>
-          dayEntries.map((entry, slotIndex) => (
+        {calendar.time_labels.flatMap((_, slotIndex) =>
+          heatmap.map((dayEntries, dayIndex) => {
+            const entry = dayEntries[slotIndex];
+            return (
             <div
               key={`${room}-${dayIndex}-${slotIndex}`}
               className={cls(
@@ -181,7 +187,8 @@ export function RoomHeatmapCard({
               )}
               title={entry ? `${entry.subject} | ${entry.group} | ${entry.faculty}` : "Free"}
             />
-          )),
+            );
+          }),
         )}
       </div>
     </div>
@@ -191,19 +198,21 @@ export function RoomHeatmapCard({
 export function ScheduleStrip({
   label,
   entries,
+  calendar = defaultCalendar,
 }: {
   label: string;
   entries: TimetableEntry[];
+  calendar?: ScheduleConfig;
 }) {
   return (
     <div className="schedule-strip">
       <div className="schedule-strip-label">{label}</div>
       <div className="schedule-strip-days">
-        {DAYS.map((day, dayIndex) => (
+        {calendar.days.map((day, dayIndex) => (
           <div key={day} className="schedule-strip-day">
             <strong>{day.slice(0, 3)}</strong>
             <div className="schedule-strip-slots">
-              {TIME_LABELS.map((_, slotIndex) => {
+              {calendar.time_labels.map((_, slotIndex) => {
                 const hit = entries.find(
                   (entry) => entry.day === dayIndex && entry.start_slot <= slotIndex && entry.end_slot > slotIndex,
                 );

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
@@ -22,22 +23,11 @@ SESSION_SCOPED_TABLES = {
                 lab_credits INTEGER NOT NULL,
                 course_type TEXT NOT NULL,
                 semester TEXT,
+                lab_batches INTEGER,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             )
         """,
-        "copy_columns": [
-            "id",
-            "tenant_id",
-            "session_id",
-            "name",
-            "credits",
-            "lab_credits",
-            "course_type",
-            "semester",
-            "created_at",
-            "updated_at",
-        ],
         "legacy_unique": ("tenant_id", "name"),
         "index_sql": [
             """
@@ -66,22 +56,6 @@ SESSION_SCOPED_TABLES = {
                 updated_at TEXT NOT NULL
             )
         """,
-        "copy_columns": [
-            "id",
-            "tenant_id",
-            "session_id",
-            "name",
-            "designation",
-            "email",
-            "qualified_subjects_json",
-            "blocked_slots_json",
-            "reserved_internship_hours",
-            "reserved_project_hours",
-            "max_hours",
-            "max_hours_per_day",
-            "created_at",
-            "updated_at",
-        ],
         "legacy_unique": ("tenant_id", "name"),
         "index_sql": [
             """
@@ -102,22 +76,13 @@ SESSION_SCOPED_TABLES = {
                 building TEXT,
                 floor TEXT,
                 departments_json TEXT NOT NULL DEFAULT '[]',
+                assigned_subjects_json TEXT NOT NULL DEFAULT '[]',
+                assigned_groups_json TEXT NOT NULL DEFAULT '[]',
+                is_oe_room INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             )
         """,
-        "copy_columns": [
-            "id",
-            "tenant_id",
-            "session_id",
-            "name",
-            "room_type",
-            "capacity",
-            "building",
-            "floor",
-            "created_at",
-            "updated_at",
-        ],
         "legacy_unique": ("tenant_id", "name"),
         "index_sql": [
             """
@@ -143,19 +108,6 @@ SESSION_SCOPED_TABLES = {
                 updated_at TEXT NOT NULL
             )
         """,
-        "copy_columns": [
-            "id",
-            "tenant_id",
-            "session_id",
-            "name",
-            "program",
-            "year",
-            "size",
-            "num_batches",
-            "subjects_json",
-            "created_at",
-            "updated_at",
-        ],
         "legacy_unique": ("tenant_id", "name"),
         "index_sql": [
             """
@@ -179,18 +131,6 @@ SESSION_SCOPED_TABLES = {
                 updated_at TEXT NOT NULL
             )
         """,
-        "copy_columns": [
-            "id",
-            "tenant_id",
-            "session_id",
-            "enrollment_no",
-            "name",
-            "current_group",
-            "current_batch",
-            "backlogs_json",
-            "created_at",
-            "updated_at",
-        ],
         "legacy_unique": ("tenant_id", "enrollment_no"),
         "index_sql": [
             """
@@ -217,8 +157,30 @@ def row_to_dict(row: sqlite3.Row | None) -> dict | None:
     return dict(row) if row is not None else None
 
 
+_transaction: ContextVar[tuple[Path, sqlite3.Connection] | None] = ContextVar("sqlite_transaction", default=None)
+
+
+@contextmanager
+def transaction(settings: Settings):
+    """Reuse one connection across repository operations; commit only after all succeed."""
+    with connect(settings) as conn:
+        if conn.in_transaction:
+            yield conn
+            return
+        conn.execute("BEGIN IMMEDIATE")
+        token = _transaction.set((settings.database_path, conn))
+        try:
+            yield conn
+        finally:
+            _transaction.reset(token)
+
+
 @contextmanager
 def connect(settings: Settings) -> Iterator[sqlite3.Connection]:
+    active = _transaction.get()
+    if active is not None and active[0] == settings.database_path:
+        yield active[1]
+        return
     settings.database_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(settings.database_path)
     conn.row_factory = sqlite3.Row
@@ -312,6 +274,7 @@ def init_db(settings: Settings) -> None:
                 lab_credits INTEGER NOT NULL,
                 course_type TEXT NOT NULL,
                 semester TEXT,
+                lab_batches INTEGER,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );
@@ -341,6 +304,8 @@ def init_db(settings: Settings) -> None:
                 capacity INTEGER NOT NULL,
                 building TEXT,
                 floor TEXT,
+                assigned_subject TEXT,
+                assigned_group TEXT,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );
@@ -405,13 +370,20 @@ def init_db(settings: Settings) -> None:
             );
             """
         )
+        conn.execute("BEGIN IMMEDIATE")
         _ensure_column(conn, "subjects", "session_id", "TEXT")
         _ensure_column(conn, "subjects", "department_id", "TEXT")
+        _ensure_column(conn, "subjects", "lab_batches", "INTEGER")
         _ensure_column(conn, "faculty", "session_id", "TEXT")
         _ensure_column(conn, "faculty", "email", "TEXT")
+        _retire_legacy_passwords(conn)
         _ensure_column(conn, "faculty", "departments_json", "TEXT NOT NULL DEFAULT '[]'")
         _ensure_column(conn, "rooms", "session_id", "TEXT")
         _ensure_column(conn, "rooms", "departments_json", "TEXT NOT NULL DEFAULT '[]'")
+        _ensure_column(conn, "rooms", "assigned_subjects_json", "TEXT NOT NULL DEFAULT '[]'")
+        _ensure_column(conn, "rooms", "assigned_groups_json", "TEXT NOT NULL DEFAULT '[]'")
+        _ensure_column(conn, "rooms", "is_oe_room", "BOOLEAN NOT NULL DEFAULT 0")
+        _ensure_column(conn, "departments", "lunch_break_mode", "TEXT NOT NULL DEFAULT 'fixed'")
         _ensure_column(conn, "student_groups", "session_id", "TEXT")
         _ensure_column(conn, "student_groups", "department_id", "TEXT")
         _ensure_column(conn, "backlog_students", "session_id", "TEXT")
@@ -422,6 +394,27 @@ def init_db(settings: Settings) -> None:
         _ensure_column(conn, "faculty", "max_hours_per_day", "INTEGER DEFAULT 4")
         _ensure_column(conn, "academic_sessions", "status", "TEXT NOT NULL DEFAULT 'inactive'")
         _ensure_session_scoped_uniqueness(conn)
+
+
+def _retire_legacy_passwords(conn: sqlite3.Connection) -> None:
+    from .security import verify_password
+
+    conn.execute("CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY)")
+    if conn.execute("SELECT 1 FROM schema_migrations WHERE name = 'faculty_credentials_v1'").fetchone():
+        return
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(faculty)")}
+    exposed = set()
+    if "password" in columns:
+        exposed = set(tuple(row) for row in conn.execute(
+            "SELECT tenant_id, lower(email) FROM faculty WHERE password IS NOT NULL AND password != ''"
+        ))
+        conn.execute("ALTER TABLE faculty DROP COLUMN password")
+    users = conn.execute("SELECT id, tenant_id, email, password_hash FROM users WHERE role = 'FACULTY'").fetchall()
+    for user in users:
+        if (user["tenant_id"], user["email"].lower()) in exposed or verify_password("demopassword", user["password_hash"]):
+            conn.execute("UPDATE users SET is_active = 0, password_hash = '' WHERE id = ?", (user["id"],))
+            conn.execute("UPDATE refresh_tokens SET revoked_at = ? WHERE user_id = ?", (utc_now(), user["id"]))
+    conn.execute("INSERT INTO schema_migrations VALUES ('faculty_credentials_v1')")
 
 
 def mark_running_jobs_failed(settings: Settings) -> None:
@@ -462,7 +455,7 @@ def _ensure_session_scoped_uniqueness(conn: sqlite3.Connection) -> None:
             # Older databases scoped names only by tenant, so a new academic session could not
             # reuse the same subject/faculty/room/group identifiers. Rebuild the table once so
             # each session becomes an isolated workspace instead of leaking conflicts across terms.
-            _rebuild_table(conn, table_name, spec["create_sql"], spec["copy_columns"])
+            _rebuild_table(conn, table_name, spec["create_sql"])
         for index_sql in spec["index_sql"]:
             conn.execute(index_sql)
 
@@ -488,12 +481,11 @@ def _rebuild_table(
     conn: sqlite3.Connection,
     table_name: str,
     create_sql: str,
-    copy_columns: list[str],
 ) -> None:
     legacy_name = f"{table_name}__legacy"
     conn.execute(f"ALTER TABLE {table_name} RENAME TO {legacy_name}")
     conn.execute(create_sql)
-    column_list = ", ".join(copy_columns)
+    column_list = ", ".join(row["name"] for row in conn.execute(f"PRAGMA table_info({table_name})"))
     conn.execute(
         f"""
         INSERT INTO {table_name} ({column_list})

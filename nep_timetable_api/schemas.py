@@ -80,6 +80,7 @@ class AcademicSessionOut(AcademicSessionBase):
 class DepartmentBase(StrictModel):
     name: str = Field(min_length=1, max_length=120)
     code: str = Field(min_length=1, max_length=20)
+    lunch_break_mode: Literal["fixed", "variable"] = "fixed"
 
 
 class DepartmentCreate(DepartmentBase):
@@ -89,6 +90,7 @@ class DepartmentCreate(DepartmentBase):
 class DepartmentUpdate(StrictModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     code: str | None = Field(default=None, min_length=1, max_length=20)
+    lunch_break_mode: Literal["fixed", "variable"] | None = None
 
 
 class DepartmentOut(DepartmentBase):
@@ -105,6 +107,7 @@ class SubjectBase(StrictModel):
     course_type: CourseType = "Major"
     semester: str | None = Field(default=None, max_length=50)
     department_id: str | None = None
+    lab_batches: int | None = Field(default=None, gt=0, le=20)
 
     @model_validator(mode="after")
     def require_any_credit(self) -> "SubjectBase":
@@ -124,6 +127,7 @@ class SubjectUpdate(StrictModel):
     course_type: CourseType | None = None
     semester: str | None = Field(default=None, max_length=50)
     department_id: str | None = None
+    lab_batches: int | None = Field(default=None, gt=0, le=20)
 
 
 class SubjectOut(SubjectBase):
@@ -136,7 +140,6 @@ class FacultyBase(StrictModel):
     name: str = Field(min_length=1, max_length=200)
     designation: Designation
     email: str | None = Field(default=None, max_length=255)
-    password: str | None = Field(default=None, max_length=128)
     qualified_subjects: list[str] = Field(min_length=1)
     departments: list[str] = Field(default_factory=list)
     reserved_internship_hours: int = Field(default=1, ge=0, le=40)
@@ -170,7 +173,7 @@ class FacultyBase(StrictModel):
 
 
 class FacultyCreate(FacultyBase):
-    pass
+    password: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class FacultyUpdate(StrictModel):
@@ -199,6 +202,9 @@ class RoomBase(StrictModel):
     building: str | None = Field(default=None, max_length=100)
     floor: str | None = Field(default=None, max_length=50)
     departments: list[str] = Field(default_factory=list)
+    assigned_subjects: list[str] = Field(default_factory=list)
+    assigned_groups: list[str] = Field(default_factory=list)
+    is_oe_room: bool = False
 
 
 class RoomCreate(RoomBase):
@@ -212,6 +218,9 @@ class RoomUpdate(StrictModel):
     building: str | None = Field(default=None, max_length=100)
     floor: str | None = Field(default=None, max_length=50)
     departments: list[str] | None = None
+    assigned_subjects: list[str] | None = None
+    assigned_groups: list[str] | None = None
+    is_oe_room: bool | None = None
 
 
 class RoomOut(RoomBase):
@@ -287,10 +296,39 @@ class BacklogStudentOut(BacklogStudentBase):
     session_id: str
 
 
+class ScheduleConfig(StrictModel):
+    days: list[str] = Field(min_length=1)
+    time_labels: list[str] = Field(min_length=2)
+    slots_per_day: int = Field(ge=2)
+    lunch_slot: int = Field(ge=0)
+    alternative_lunch_slot: int = Field(ge=0)
+
+    @model_validator(mode="before")
+    @classmethod
+    def with_defaults(cls, value):
+        from nep_timetable_generator import DEFAULT_SCHEDULE_CONFIG
+        if not isinstance(value, dict):
+            return value
+        calendar = {**DEFAULT_SCHEDULE_CONFIG, **value}
+        if "alternative_lunch_slot" not in value and isinstance(calendar["slots_per_day"], int):
+            calendar["alternative_lunch_slot"] = min(calendar["alternative_lunch_slot"], calendar["slots_per_day"] - 1)
+        return calendar
+
+    @model_validator(mode="after")
+    def validate_grid(self):
+        if len(self.time_labels) != self.slots_per_day:
+            raise ValueError("Provide one time label for every slot.")
+        if max(self.lunch_slot, self.alternative_lunch_slot) >= self.slots_per_day:
+            raise ValueError("Lunch must be within the teaching day.")
+        if any(not label.strip() for label in self.days + self.time_labels) or len(set(self.days)) != len(self.days):
+            raise ValueError("Provide distinct day names and nonempty labels.")
+        return self
+
+
 class JobCreate(StrictModel):
     timeout_seconds: int = Field(default=900, ge=120, le=3600)
     comfort_config: dict[str, int] | None = None
-    schedule_config: dict[str, Any] | None = None
+    schedule_config: ScheduleConfig | None = None
     target_department_id: str | None = None
 
 
@@ -317,7 +355,7 @@ class DeleteResponse(StrictModel):
 
 class BulkImportRequest(StrictModel):
     mode: ImportMode = "append"
-    rows: list[dict[str, Any]] = Field(default_factory=list)
+    rows: list[dict[str, Any]] = Field(min_length=1)
 
 
 class ImportSummary(StrictModel):

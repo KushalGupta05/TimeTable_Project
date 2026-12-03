@@ -7,6 +7,7 @@ import {
   useState,
   type PropsWithChildren,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 
 import { apiJson, loginRequest } from "./lib/api";
@@ -26,6 +27,7 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: PropsWithChildren) {
+  const queryClient = useQueryClient();
   const [state, setState] = useState<AuthState>("loading");
   const [user, setUser] = useState<User | null>(null);
 
@@ -57,19 +59,21 @@ export function AuthProvider({ children }: PropsWithChildren) {
     () =>
       subscribeSession((session) => {
         if (!session) {
+          queryClient.clear();
           setUser(null);
           setState("guest");
           return;
         }
         void refreshUser();
       }),
-    [refreshUser],
+    [refreshUser, queryClient],
   );
 
   const login = useCallback(async (email: string, password: string) => {
+    queryClient.clear();
     await loginRequest(email, password);
     return await refreshUser();
-  }, [refreshUser]);
+  }, [refreshUser, queryClient]);
 
   const logout = useCallback(() => {
     clearSession("manual");

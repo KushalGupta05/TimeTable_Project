@@ -1,84 +1,20 @@
 from __future__ import annotations
 
-import json
 import shutil
 import time
 import unittest
 import uuid
 from pathlib import Path
-from types import SimpleNamespace
+from io import BytesIO
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+from openpyxl import load_workbook
 
 from nep_timetable_api.app import create_app
 from nep_timetable_api.analytics import build_analytics
 from nep_timetable_api.config import Settings
 from nep_timetable_generator import ThreeLayerTimetableGenerator
-
-
-class FakeGenerator:
-    def __init__(self) -> None:
-        self.last_solver = SimpleNamespace(backlog_targets=[], backlog_warnings=[])
-        self.last_run_stats = {}
-
-    def generate(
-        self,
-        subjects,
-        faculty,
-        rooms,
-        student_groups,
-        programs,
-        backlog_students=None,
-        comfort_config=None,
-        schedule_config=None,
-        layer1_timeout=600,
-        output_file="timetable.xlsx",
-    ):
-        solution = [
-            {
-                "session_id": 1,
-                "subject": "OPERATING SYSTEM",
-                "type": "Theory",
-                "course_type": "Major",
-                "group": "IT 2-A",
-                "batch": None,
-                "batch_num": None,
-                "program": "FYUP",
-                "day": 0,
-                "day_name": "Monday",
-                "start_slot": 0,
-                "end_slot": 1,
-                "time": "09:30-10:30",
-                "duration": 1,
-                "workload": 1,
-                "room_id": 0,
-                "room": "Room F10",
-                "room_type": "Theory",
-                "faculty_id": 0,
-                "faculty": "Dr. Sampada Wazalwar",
-                "faculty_type": "Assistant Professor",
-            }
-        ]
-        output_path = Path(output_file)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_bytes(b"fake-xlsx")
-        json_path = output_path.with_suffix(".json")
-        json_path.write_text(json.dumps(solution), encoding="utf-8")
-        self.last_run_stats = {
-            "status": "OPTIMAL",
-            "status_code": 4,
-            "wall_time_seconds": 0.01,
-            "objective_value": 1,
-            "best_objective_bound": 1,
-            "num_conflicts": 0,
-            "num_branches": 0,
-            "backlog_warnings": [],
-            "backlog_target_count": 0,
-            "output_excel": str(output_path),
-            "output_json": str(json_path),
-        }
-        return solution
 
 
 class AlphaApiTests(unittest.TestCase):
@@ -94,6 +30,7 @@ class AlphaApiTests(unittest.TestCase):
             jwt_secret="test-secret-with-at-least-thirty-two-bytes",
             demo_admin_email="admin@example.com",
             demo_admin_password="secret",
+            seed_demo_on_startup=True,
         )
         self.client_context = TestClient(create_app(settings))
         self.client = self.client_context.__enter__()
@@ -246,38 +183,73 @@ class AlphaApiTests(unittest.TestCase):
         )
         self.assertEqual(duplicate_in_same_session.status_code, 409)
 
-    def test_job_flow_with_fake_solver(self) -> None:
+    def test_replace_import_rolls_back_and_passwords_are_write_only(self) -> None:
         headers = self.auth_headers()
-        with patch("nep_timetable_api.jobs.ThreeLayerTimetableGenerator", FakeGenerator):
-            created = self.client.post(
-                "/api/v1/jobs",
-                headers=headers,
-                json={"timeout_seconds": 120},
-            )
-            self.assertEqual(created.status_code, 201, created.text)
-            job_id = created.json()["id"]
+        path = "/api/v1/faculty"
+        initial = self.client.get(path, headers=headers).json()
+        record = {"name": "Fixture Instructor", "designation": "Assistant Professor",
+                  "email": "instructor@example.org", "password": "sample-password",
+                  "qualified_subjects": initial[0]["qualified_subjects"]}
+        created = self.client.post(path, json=record, headers=headers)
+        self.assertEqual(created.status_code, 201, created.text)
+        self.assertNotIn("password", created.json())
+        login = self.client.post("/api/v1/auth/login", json={"email": record["email"], "password": record["password"]})
+        self.assertEqual(login.status_code, 200, login.text)
+        before = self.client.get(path, headers=headers).json()
+        self.assertTrue(all("password" not in member for member in before))
+        imported = self.client.post("/api/v1/imports/faculty", headers=headers,
+                                    json={"mode": "replace", "rows": []})
+        self.assertEqual(imported.status_code, 422)
+        # A credential conflict occurs after import writes, so both writes must roll back.
+        imported = self.client.post("/api/v1/imports/faculty", headers=headers, json={
+            "mode": "replace", "rows": [record, {**record, "name": "Other", "email": "admin@example.com"}],
+        })
+        self.assertEqual(imported.status_code, 409, imported.text)
+        self.assertEqual(self.client.get(path, headers=headers).json(), before)
 
-            job = created.json()
-            for _ in range(40):
-                if job["status"] in {"DONE", "FEASIBLE", "FAILED", "INFEASIBLE"}:
+    def test_job_from_import_to_excel(self) -> None:
+        headers = self.auth_headers()
+        term = self.client.post("/api/v1/sessions", headers=headers, json={
+            "name": "Integration term", "term": "Even", "academic_year": "2026", "is_active": True,
+        })
+        self.assertEqual(term.status_code, 201, term.text)
+        headers["X-Academic-Session"] = term.json()["id"]
+        rows = {
+            "subjects": [{"name": "Algebra", "credits": 1, "lab_credits": 0}],
+            "faculty": [{"name": "Example Teacher", "designation": "Assistant Professor",
+                         "qualified_subjects": ["Algebra"]}],
+            "rooms": [{"name": "Small", "room_type": "Theory", "capacity": 60},
+                      {"name": "Large", "room_type": "Theory", "capacity": 100}],
+            "student_groups": [{"name": "Section A", "size": 90, "subjects": ["Algebra"]}],
+        }
+        for kind, items in rows.items():
+            imported = self.client.post(f"/api/v1/imports/{kind}", headers=headers, json={"rows": items})
+            self.assertEqual(imported.status_code, 200, imported.text)
+        calendar = {"days": ["Saturday"], "time_labels": ["Morning", "Lunch", "Afternoon"],
+                    "slots_per_day": 3, "lunch_slot": 1}
+        # Only the external model vote is stubbed; the real solver generates both exports.
+        with patch("nep_timetable_api.jobs.LLMEvaluator.evaluate_all_groups", return_value={}):
+            created = self.client.post("/api/v1/jobs", headers=headers, json={"schedule_config": calendar})
+            self.assertEqual(created.status_code, 201, created.text)
+            path = "/api/v1/jobs/" + created.json()["id"]
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline:
+                job = self.client.get(path, headers=headers).json()
+                if job["status"] not in {"RUNNING", "PENDING"}:
                     break
                 time.sleep(0.05)
-                response = self.client.get(f"/api/v1/jobs/{job_id}", headers=headers)
-                self.assertEqual(response.status_code, 200, response.text)
-                job = response.json()
-
-            self.assertEqual(job["status"], "DONE", job)
-            timetable = self.client.get(f"/api/v1/jobs/{job_id}/timetable", headers=headers)
-            self.assertEqual(timetable.status_code, 200, timetable.text)
-            self.assertEqual(timetable.json()[0]["subject"], "OPERATING SYSTEM")
-
-            analytics = self.client.get(f"/api/v1/jobs/{job_id}/analytics", headers=headers)
-            self.assertEqual(analytics.status_code, 200, analytics.text)
-            self.assertEqual(analytics.json()["kpis"]["total_sessions_scheduled"], 1)
-
-            export = self.client.get(f"/api/v1/jobs/{job_id}/export", headers=headers)
-            self.assertEqual(export.status_code, 200, export.text)
-            self.assertEqual(export.content, b"fake-xlsx")
+        self.assertIn(job["status"], {"DONE", "FEASIBLE"}, job)
+        entries = self.client.get(path + "/timetable", headers=headers).json()
+        self.assertEqual([(e["group_size"], e["room"], e["day_name"]) for e in entries], [(90, "Large", "Saturday")])
+        self.assertNotEqual(entries[0]["start_slot"], 1)
+        analytics = self.client.get(path + "/analytics", headers=headers).json()
+        self.assertEqual(analytics["room_utilization"][0]["total_available"], 2)
+        history = self.client.get("/api/v1/jobs", headers=headers).json()
+        self.assertEqual(history[0]["schedule_config"]["days"], ["Saturday"])
+        book = load_workbook(BytesIO(self.client.get(path + "/export", headers=headers).content))
+        section_sheet = next(ws for ws in book if "Section A" in ws.title)
+        self.assertTrue(any("Large" in str(cell.value) for row in section_sheet for cell in row))
+        book.close()
 
     def test_backlog_overlap_becomes_soft_instead_of_infeasible(self) -> None:
         current_subjects = [

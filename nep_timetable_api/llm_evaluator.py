@@ -12,20 +12,19 @@ class LLMVote(BaseModel):
     problems: list[str] = Field(default_factory=list)
 
 class LLMEvaluator:
-    def __init__(self, ollama_url: str = "http://localhost:11434", model: str = "phi3.5:latest"):
+    def __init__(self, ollama_url: str = "http://localhost:11434", model: str = "phi3.5:latest", days=None):
         self.url = f"{ollama_url}/api/generate"
         self.model = model
+        self.days = days or ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
 
     def _build_batch_schedule(self, batch_name: str, group_name: str, entries: list) -> dict:
         """Build a clean per-day schedule for a specific batch."""
-        days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
-        schedule = {d: [] for d in days}
+        schedule = {day: [] for day in self.days}
         
         for entry in entries:
             # Include theory (belongs to whole group) + labs for this batch
             if entry["type"] == "Theory" or entry.get("batch") == batch_name:
-                day_name = days[entry["day"]] if entry["day"] < len(days) else f"Day {entry['day']}"
-                schedule[day_name].append({
+                schedule.setdefault(entry["day_name"], []).append({
                     "time": entry["time"],
                     "subject": entry["subject"],
                     "type": entry["type"],

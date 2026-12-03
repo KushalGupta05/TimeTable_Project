@@ -2,7 +2,7 @@ import json
 import sys
 from collections import defaultdict
 
-def analyze_timetable(json_path, faculty_capacities=None):
+def analyze_timetable(json_path, faculty_capacities=None, lunch_slot=3):
     with open(json_path, 'r') as f:
         data = json.load(f)
 
@@ -42,7 +42,7 @@ def analyze_timetable(json_path, faculty_capacities=None):
     # 1. & 2. CRITICAL_GAP and LATE_DAY (Cohort View)
     for group_name, batches in group_to_batches.items():
         for batch_name in batches:
-            for day in range(5): # Mon-Fri
+            for day in group_day_entries[group_name]:
                 # Theory for group + Labs for batch
                 theory_entries = [e for e in group_day_entries[group_name][day] if e['type'] == 'Theory']
                 lab_entries = [e for e in batch_day_entries[batch_name][day]]
@@ -78,7 +78,7 @@ def analyze_timetable(json_path, faculty_capacities=None):
                     
                     gap_slots = []
                     for s in range(first + 1, last):
-                        if s not in occupied_slots and s != 3: # 3 is lunch
+                        if s not in occupied_slots and s != lunch_slot:
                             gap_slots.append(s)
                     
                     if len(gap_slots) > 2:
@@ -142,7 +142,7 @@ def analyze_timetable(json_path, faculty_capacities=None):
     # For each batch, check if they have classes on a day but it's only 1 session (lab)
     for group_name, batches in group_to_batches.items():
         for batch_name in batches:
-            for day in range(5):
+            for day in group_day_entries[group_name]:
                 theory_entries = [e for e in group_day_entries[group_name][day] if e['type'] == 'Theory']
                 batch_labs = [e for e in batch_day_entries[batch_name][day]]
                 

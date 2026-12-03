@@ -7,7 +7,7 @@ import { statusTone } from "../../lib/utils";
 import { useResultsData } from "./ResultsLayout";
 
 export function BacklogResultsPage() {
-  const { entries, analytics } = useResultsData();
+  const { job, entries, analytics } = useResultsData();
   const [selectedStudent, setSelectedStudent] = useState(analytics.backlog_support.students[0] ?? null);
 
   useEffect(() => {
@@ -73,8 +73,8 @@ export function BacklogResultsPage() {
             </Badge>
           </div>
           <div className="grid-2">
-            <ScheduleStrip label="Current Group Sessions" entries={detail.current} />
-            <ScheduleStrip label="Backlog Sessions" entries={detail.backlog} />
+            <ScheduleStrip calendar={job.schedule_config ?? undefined} label="Current Group Sessions" entries={detail.current} />
+            <ScheduleStrip calendar={job.schedule_config ?? undefined} label="Backlog Sessions" entries={detail.backlog} />
           </div>
         </Card>
       ) : null}

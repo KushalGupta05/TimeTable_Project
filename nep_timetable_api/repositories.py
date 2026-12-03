@@ -8,20 +8,20 @@ from pathlib import Path
 from typing import Any
 
 from .config import Settings
-from .database import connect, row_to_dict, utc_now
+from .database import connect, row_to_dict, transaction, utc_now
 
 
 ENTITY_SPECS = {
     "departments": {
         "table": "departments",
-        "columns": ["name", "code", "created_at", "updated_at"],
+        "columns": ["name", "code", "lunch_break_mode", "created_at", "updated_at"],
         "json_fields": {},
         "order": "name",
         "unique_field": "code",
     },
     "subjects": {
         "table": "subjects",
-        "columns": ["name", "credits", "lab_credits", "course_type", "semester", "department_id"],
+        "columns": ["name", "credits", "lab_credits", "course_type", "semester", "department_id", "lab_batches"],
         "json_fields": {},
         "order": "name",
         "unique_field": "name",
@@ -32,7 +32,6 @@ ENTITY_SPECS = {
             "name",
             "designation",
             "email",
-            "password",
             "qualified_subjects",
             "departments",
             "reserved_internship_hours",
@@ -50,8 +49,22 @@ ENTITY_SPECS = {
     },
     "rooms": {
         "table": "rooms",
-        "columns": ["name", "room_type", "capacity", "building", "floor", "departments"],
-        "json_fields": {"departments": "departments_json"},
+        "columns": [
+            "name",
+            "room_type",
+            "capacity",
+            "building",
+            "floor",
+            "departments",
+            "assigned_subjects",
+            "assigned_groups",
+            "is_oe_room",
+        ],
+        "json_fields": {
+            "departments": "departments_json",
+            "assigned_subjects": "assigned_subjects_json",
+            "assigned_groups": "assigned_groups_json",
+        },
         "order": "name",
         "unique_field": "name",
     },
@@ -737,19 +750,22 @@ def bulk_upsert_entities(
     mode: str = "append",
     unique_field: str | None = None,
 ) -> int:
-    if mode == "replace":
-        delete_entities_for_session(settings, tenant_id, session_id, kind)
-    count = 0
-    for row in rows:
-        upsert_seed_entity(
-            settings,
-            tenant_id,
-            session_id,
-            kind,
-            row,
-            unique_field=unique_field,
-        )
-        count += 1
+    if mode == "replace" and not rows:
+        raise ValueError("A replacement import must contain at least one data row.")
+    with transaction(settings):
+        if mode == "replace":
+            delete_entities_for_session(settings, tenant_id, session_id, kind)
+        count = 0
+        for row in rows:
+            upsert_seed_entity(
+                settings,
+                tenant_id,
+                session_id,
+                kind,
+                row,
+                unique_field=unique_field,
+            )
+            count += 1
     return count
 
 
@@ -836,6 +852,14 @@ def build_engine_snapshot(
     return {
         "session_id": session_id,
         "target_department_id": target_department_id,
+        "departments": [
+            {
+                "id": item["id"],
+                "name": item["name"],
+                "lunch_break_mode": item.get("lunch_break_mode", "fixed"),
+            }
+            for item in list_entities(settings, tenant_id, "departments", session_id=None)
+        ],
         "subjects": [
             {
                 "id": item["id"],
@@ -844,6 +868,7 @@ def build_engine_snapshot(
                 "lab_credits": item["lab_credits"],
                 "course_type": item["course_type"],
                 "department_id": item.get("department_id"),
+                "lab_batches": item.get("lab_batches"),
             }
             for item in subjects
         ],
@@ -868,6 +893,9 @@ def build_engine_snapshot(
                 "type": item["room_type"],
                 "capacity": item["capacity"],
                 "departments": item.get("departments", []),
+                "assigned_subjects": item.get("assigned_subjects", []),
+                "assigned_groups": item.get("assigned_groups", []),
+                "is_oe_room": bool(item.get("is_oe_room", False)),
             }
             for item in rooms
         ],
@@ -950,7 +978,10 @@ def list_jobs(
 ) -> list[dict[str, Any]]:
     limit = max(1, min(limit, 100))
     query = """
-        SELECT *
+        SELECT id, tenant_id, session_id, status, created_at, started_at, completed_at,
+               error_message, output_xlsx_path, target_department_id, solver_stats_json,
+               substr(logs, -4000) AS logs, coalesce(json_array_length(warnings_json), 0) AS warning_count,
+               json_extract(config_snapshot_json, '$.schedule_config') AS calendar
         FROM timetable_jobs
         WHERE tenant_id = ? AND session_id = ?
     """
@@ -964,7 +995,13 @@ def list_jobs(
 
     with connect(settings) as conn:
         rows = conn.execute(query, params).fetchall()
-    return [_row_to_job(row) for row in rows]
+    summaries = []
+    for row in rows:
+        item = dict(row)
+        item["solver_stats"] = _loads(item.pop("solver_stats_json"), {})
+        item["schedule_config"] = _loads(item.pop("calendar"), None)
+        summaries.append(item)
+    return summaries
 
 
 def get_job_any_tenant(settings: Settings, job_id: str) -> dict[str, Any] | None:

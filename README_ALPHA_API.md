@@ -7,16 +7,16 @@ This folder now includes a local FastAPI backend around `nep_timetable_generator
 Install dependencies:
 
 ```powershell
-& 'C:\Users\HP\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe' -m pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
 Start the API:
 
 ```powershell
-& 'C:\Users\HP\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe' -m uvicorn nep_timetable_api.app:app --host 127.0.0.1 --port 8000
+python -m uvicorn nep_timetable_api.app:app --host 127.0.0.1 --port 8000
 ```
 
-The app seeds demo data on startup. Local demo credentials:
+Run `python -m nep_timetable_api.seed` once to initialize a local demo. Local demo credentials:
 
 - Email: `admin@demo.local`
 - Password: `demo-admin`
@@ -38,5 +38,5 @@ Generated files are stored under `outputs/jobs/{job_id}/`.
 ## Test
 
 ```powershell
-& 'C:\Users\HP\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe' -m unittest discover -s tests -v
+python -m unittest discover -s tests -v
 ```

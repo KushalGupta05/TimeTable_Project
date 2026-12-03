@@ -3,20 +3,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
-from nep_timetable_generator import FACULTY_TYPE_LIMITS
-
-
-DEFAULT_DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
-DEFAULT_TIME_LABELS = [
-    "09:30-10:30",
-    "10:30-11:30",
-    "11:30-12:30",
-    "12:30-13:30",
-    "13:30-14:30",
-    "14:30-15:30",
-    "15:30-16:30",
-    "16:30-17:30",
-]
+from nep_timetable_generator import FACULTY_TYPE_LIMITS, DEFAULT_SCHEDULE_CONFIG
 
 
 def build_analytics(
@@ -29,12 +16,14 @@ def build_analytics(
     solver_stats: dict[str, Any],
     backlog_targets: list[Any],
     backlog_warnings: list[str],
+    schedule_config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    calendar = {**DEFAULT_SCHEDULE_CONFIG, **(schedule_config or {})}
     faculty_utilization = _faculty_utilization(solution, faculty)
-    room_utilization = _room_utilization(solution, rooms)
+    room_utilization = _room_utilization(solution, rooms, len(calendar["days"]) * (calendar["slots_per_day"] - 1))
     lab_rotation = _lab_rotation(solution, student_groups)
     backlog_support = _backlog_support(solution, backlog_targets, backlog_warnings)
-    comfort = _student_comfort_metrics(solution)
+    comfort = _student_comfort_metrics(solution, calendar)
 
     return {
         "kpis": {
@@ -90,8 +79,7 @@ def _faculty_utilization(solution: list[dict[str, Any]], faculty: list[dict[str,
     return rows
 
 
-def _room_utilization(solution: list[dict[str, Any]], rooms: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    total_available = len(DEFAULT_DAYS) * 7
+def _room_utilization(solution: list[dict[str, Any]], rooms: list[dict[str, Any]], total_available: int) -> list[dict[str, Any]]:
     rows = []
     for room in sorted(rooms, key=lambda item: item["name"]):
         entries = [entry for entry in solution if entry["room"] == room["name"]]
@@ -148,8 +136,8 @@ def _lab_rotation(
             rows.append(
                 {
                     "group": group["name"],
-                    "day": DEFAULT_DAYS[day],
-                    "time": DEFAULT_TIME_LABELS[slot],
+                    "day": sessions_sorted[0]["day_name"],
+                    "time": sessions_sorted[0]["time"],
                     "status": status,
                     "rooms": rooms,
                     "notes": note,
@@ -223,7 +211,7 @@ def _backlog_overlap_slots(solution: list[dict[str, Any]], target: Any) -> int:
     return overlap_slots
 
 
-def _student_comfort_metrics(solution: list[dict[str, Any]]) -> dict[str, int]:
+def _student_comfort_metrics(solution: list[dict[str, Any]], calendar: dict[str, Any]) -> dict[str, int]:
     gap_slots = 0
     isolated_classes = 0
     cohorts: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -242,17 +230,19 @@ def _student_comfort_metrics(solution: list[dict[str, Any]]) -> dict[str, int]:
             cohorts[entry["batch"]].append(entry)
 
     for entries in cohorts.values():
-        for day in range(len(DEFAULT_DAYS)):
+        for day in range(len(calendar["days"])):
             occupied = set()
             for entry in entries:
                 if entry["day"] != day:
                     continue
                 for slot in range(entry["start_slot"], entry["end_slot"]):
-                    if slot != 3:
+                    if slot != calendar["lunch_slot"]:
                         occupied.add(slot)
             if not occupied:
                 continue
-            for slot in [0, 1, 2, 4, 5, 6, 7]:
+            for slot in range(calendar["slots_per_day"]):
+                if slot == calendar["lunch_slot"]:
+                    continue
                 if slot not in occupied and any(s < slot for s in occupied) and any(s > slot for s in occupied):
                     gap_slots += 1
                 if slot in occupied and (slot - 1 not in occupied) and (slot + 1 not in occupied):

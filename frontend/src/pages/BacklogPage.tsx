@@ -116,6 +116,7 @@ export function BacklogPage() {
       />
 
       <ExcelImportPanel
+        existingCount={backlogQuery.data?.length}
         kind="backlog_students"
         title="Bulk Import Backlog Students"
         description="The backlog template uses one row per subject to keep target-group mapping explicit and consistent."

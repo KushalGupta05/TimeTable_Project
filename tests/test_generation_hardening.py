@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import shutil
+from contextlib import closing
 import sqlite3
 import unittest
 import uuid
@@ -105,6 +106,8 @@ class GenerationHardeningTests(unittest.TestCase):
                 "2026-01-01T00:00:00+00:00",
             ),
         )
+        conn.execute("ALTER TABLE subjects ADD COLUMN department_id TEXT")
+        conn.execute("UPDATE subjects SET department_id = ?", ("engineering",))
         conn.commit()
         conn.close()
 
@@ -115,6 +118,8 @@ class GenerationHardeningTests(unittest.TestCase):
             seed_demo_on_startup=False,
         )
         init_db(settings)
+        with closing(sqlite3.connect(legacy_db)) as migrated:
+            self.assertEqual(migrated.execute("SELECT department_id FROM subjects").fetchone()[0], "engineering")
 
         new_session = create_academic_session(
             settings,
@@ -434,6 +439,7 @@ def run_generator(
         student_groups=snapshot["student_groups"],
         programs=snapshot["programs"],
         backlog_students=snapshot["backlog_students"],
+        schedule_config=snapshot.get("schedule_config"),
         layer1_timeout=timeout_seconds,
         output_file=str(output_file),
     )

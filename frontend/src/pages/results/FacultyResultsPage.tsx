@@ -6,7 +6,7 @@ import { facultyEntries, facultyFromEntries } from "../../lib/timetable";
 import { useResultsData } from "./ResultsLayout";
 
 export function FacultyResultsPage() {
-  const { entries, analytics } = useResultsData();
+  const { job, entries, analytics } = useResultsData();
   const facultyNames = useMemo(() => facultyFromEntries(entries), [entries]);
   const [faculty, setFaculty] = useState(facultyNames[0] ?? "");
   const visibleEntries = useMemo(() => facultyEntries(entries, faculty), [entries, faculty]);
@@ -57,7 +57,7 @@ export function FacultyResultsPage() {
             </div>
           ) : null}
         </div>
-        <TimetableGrid entries={visibleEntries} subtitleForEntry={(entry) => `${entry.group} | ${entry.room}`} />
+        <TimetableGrid calendar={job.schedule_config ?? undefined} entries={visibleEntries} subtitleForEntry={(entry) => `${entry.group} | ${entry.room}`} />
       </Card>
     </div>
   );

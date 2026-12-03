@@ -10,7 +10,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .config import Settings
 from .jobs import JobRunner, validate_snapshot_for_generation
-from .database import connect, row_to_dict
+from .database import connect, row_to_dict, transaction
 from .repositories import (
     ENTITY_SPECS,
     _row_to_entity,
@@ -350,8 +350,9 @@ def create_faculty_route(
 ) -> dict[str, Any]:
     data = payload.model_dump()
     _validate_references(settings, user["tenant_id"], session["id"], "faculty", data)
-    created = _create(settings, user["tenant_id"], session["id"], "faculty", data)
-    _sync_faculty_user(settings, user["tenant_id"], created)
+    with transaction(settings):
+        created = _create(settings, user["tenant_id"], session["id"], "faculty", data)
+        _sync_faculty_user(settings, user["tenant_id"], created, payload.password)
     return created
 
 
@@ -372,15 +373,16 @@ def update_faculty_route(
         payload.model_dump(exclude_unset=True),
     )
     _validate_references(settings, user["tenant_id"], session["id"], "faculty", data)
-    updated = _update(
-        settings,
-        user["tenant_id"],
-        session["id"],
-        "faculty",
-        entity_id,
-        payload.model_dump(exclude_unset=True),
-    )
-    _sync_faculty_user(settings, user["tenant_id"], updated)
+    with transaction(settings):
+        updated = _update(
+            settings,
+            user["tenant_id"],
+            session["id"],
+            "faculty",
+            entity_id,
+            payload.model_dump(exclude_unset=True),
+        )
+        _sync_faculty_user(settings, user["tenant_id"], updated, payload.password)
     return updated
 
 
@@ -571,7 +573,10 @@ def import_entities_route(
 ) -> ImportSummary:
     if kind not in IMPORT_KINDS:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Import type not found")
-    normalized_rows = _normalize_import_rows(kind, payload.rows)
+    try:
+        normalized_rows = _normalize_import_rows(kind, payload.rows)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid workbook row. Check required fields and values.")
     known_subjects = (
         subject_names(settings, user["tenant_id"], session["id"])
         if kind in {"faculty", "student_groups", "backlog_students"}
@@ -593,20 +598,21 @@ def import_entities_route(
             known_groups=known_groups,
         )
     try:
-        imported = bulk_upsert_entities(
-            settings,
-            user["tenant_id"],
-            session["id"],
-            kind,
-            normalized_rows,
-            mode=payload.mode,
-            unique_field=_import_unique_field(kind, normalized_rows),
-        )
+        with transaction(settings):
+            imported = bulk_upsert_entities(
+                settings,
+                user["tenant_id"],
+                session["id"],
+                kind,
+                normalized_rows,
+                mode=payload.mode,
+                unique_field=_import_unique_field(kind, normalized_rows),
+            )
+            if kind == "faculty":
+                for row in normalized_rows:
+                    _sync_faculty_user(settings, user["tenant_id"], row, row.get("password"))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
-    if kind == "faculty":
-        for row in normalized_rows:
-            _sync_faculty_user(settings, user["tenant_id"], row)
     return ImportSummary(imported=imported, mode=payload.mode, session_id=session["id"])
 
 
@@ -624,6 +630,8 @@ def create_job_route(
         session["id"],
         target_department_id=payload.target_department_id,
     )
+    calendar = payload.schedule_config.model_dump() if payload.schedule_config else None
+    inputs["schedule_config"] = calendar
     validation_errors = validate_snapshot_for_generation(inputs)
     if validation_errors:
         raise HTTPException(status_code=422, detail=validation_errors)
@@ -635,6 +643,7 @@ def create_job_route(
             "inputs": inputs,
             "timeout_seconds": payload.timeout_seconds,
             "comfort_config": payload.comfort_config,
+            "schedule_config": calendar,
         },
         target_department_id=payload.target_department_id,
     )
@@ -901,10 +910,10 @@ def _job_out(job: dict[str, Any]) -> JobOut:
         completed_at=job.get("completed_at"),
         solver_stats=job.get("solver_stats"),
         error_message=job.get("error_message"),
-        warning_count=len(job.get("warnings") or []),
+        warning_count=job.get("warning_count", len(job.get("warnings") or [])),
         export_available=bool(output_path and output_path.exists()),
         logs_excerpt=logs[-4000:] if logs else None,
-        schedule_config=config.get("schedule_config"),
+        schedule_config=job.get("schedule_config") or config.get("schedule_config"),
         target_department_id=job.get("target_department_id"),
     )
 
@@ -954,17 +963,19 @@ def _split_csv(value: str) -> list[str]:
     return [part.strip() for part in value.split(",") if part.strip()]
 
 
-def _sync_faculty_user(settings: Settings, tenant_id: str, faculty: dict[str, Any]) -> None:
+def _sync_faculty_user(settings: Settings, tenant_id: str, faculty: dict[str, Any], password: str | None) -> None:
     email = (faculty.get("email") or "").strip().lower()
     if not email:
         return
-    password = faculty.get("password") or "demopassword"
-    upsert_user(
-        settings,
-        user_id=f"faculty-user-{email}",
-        tenant_id=tenant_id,
-        email=email,
-        password_hash=hash_password(password),
-        role="FACULTY",
-        full_name=faculty["name"],
-    )
+    with connect(settings) as conn:
+        user = conn.execute("SELECT id, role FROM users WHERE tenant_id = ? AND email = ?", (tenant_id, email)).fetchone()
+        if user and user["role"] != "FACULTY":
+            raise HTTPException(status_code=409, detail="This email belongs to another account type.")
+        if password:
+            upsert_user(settings, user_id=user["id"] if user else f"faculty-{tenant_id}-{email}",
+                        tenant_id=tenant_id, email=email, password_hash=hash_password(password),
+                        role="FACULTY", full_name=faculty["name"])
+            if user:
+                conn.execute("UPDATE refresh_tokens SET revoked_at = ? WHERE user_id = ?", (utc_now_dt().isoformat(), user["id"]))
+        elif user:
+            conn.execute("UPDATE users SET full_name = ? WHERE id = ?", (faculty["name"], user["id"]))
