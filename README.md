@@ -153,7 +153,3 @@ To enable the AI features, you must install and run Ollama on your local machine
 ## Contributing
 
 Contributions are welcome! Please ensure you test changes thoroughly, especially concerning constraint resolution and LLM interaction.
-
-## License
-
-This project is part of the SIH Demo. All rights reserved.
