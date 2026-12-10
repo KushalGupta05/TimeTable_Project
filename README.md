@@ -1,10 +1,10 @@
 # TimeTable Project (NEP Compliant)
 
-This project is a comprehensive **NEP (National Education Policy) Timetable Management System**. It features an intelligent timetable generator utilizing Large Language Models (LLMs) and advanced constraint satisfaction to automatically allocate classes, labs, and tutorials for university departments.
+This project is a comprehensive **NEP (National Education Policy) Timetable Management System**. Its OR-Tools CP-SAT generator schedules classes, labs and tutorials. An optional local Ollama advisor can suggest adjustments to scheduling constraints.
 
 ## Features
 
-- **Automated Timetable Generation:** Uses LLM-based logic and constraint solvers to generate conflict-free timetables.
+- **Automated Timetable Generation:** Uses OR-Tools CP-SAT to build candidate schedules under faculty, room and course constraints.
 - **NEP Compliant Workload:** Automatically handles credit constraints, varying lecture/tutorial/lab requirements under the NEP system.
 - **Admin Dashboard:** Upload Excel templates containing workload distribution, rooms, and faculty data, and generate timetables in bulk.
 - **Teacher Portal:** Teachers can log in, view their individualized schedules, check their workloads, and track their analytics.
@@ -14,7 +14,7 @@ This project is a comprehensive **NEP (National Education Policy) Timetable Mana
 ## Technology Stack
 
 - **Backend:** Python, FastAPI, Uvicorn, SQLite
-- **Frontend:** React, TypeScript, Vite, TailwindCSS (or similar custom CSS)
+- **Frontend:** React, TypeScript, Vite and project CSS
 - **AI/LLM Integration:** Built-in scripts and logic for LLM-assisted timetable validation and generation.
 
 ---
@@ -27,7 +27,7 @@ Follow these steps to run the project locally on your machine.
 
 Ensure you have the following installed:
 1. **Python 3.10+**
-2. **Node.js (v16+ recommended)**
+2. **Node.js 20 or later**
 3. **Git**
 
 ### 1. Clone the Repository
@@ -135,7 +135,7 @@ If you want to run the application in a production-like environment (serving the
 
 ## 🧠 LLM Integration (Local Ollama Setup)
 
-The timetable generation relies on LLM prompt schemas and evaluation scripts to analyze constraints and validate the generated schedules. For privacy and local execution, this project uses **Ollama** instead of external cloud APIs.
+The CP-SAT solver builds candidate schedules. The optional local Ollama advisor reviews issues identified during evaluation and can suggest changes for another solver pass. [Generation workflow](nep_timetable_api/orchestrator.py) · [Advisor](nep_timetable_api/llm_advisor.py)
 
 To enable the AI features, you must install and run Ollama on your local machine:
 
